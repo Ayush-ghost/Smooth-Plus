@@ -108,7 +108,7 @@ impl Loader {
     pub fn new(link: &Link) -> Loader {
         let (tx, rx) = channel::<(String, Option<isize>)>();
         let rx = Arc::new(Mutex::new(rx));
-        for _ in 0..4 {
+        for _ in 0..2 {
             let (rx, link) = (rx.clone(), link.clone());
             thread("pictures", move || loop {
                 let Ok((key, window)) = rx.lock().unwrap().recv() else { return };
@@ -510,22 +510,67 @@ fn codex(root: PathBuf, since: Option<i64>) -> Option<Plan> {
     })
 }
 
+/// Cached downscaled wallpaper source so blur slider drags skip re-decoding the full image.
+type WallKey = (String, u64, Option<std::time::SystemTime>);
+struct WallCache {
+    main: Option<(WallKey, Pixels, Option<Color>)>,
+    screens: Vec<(isize, i32, i32, WallKey, Pixels)>,
+}
+fn wall_key(p: &os::wallpaper::Picture) -> WallKey {
+    match p {
+        os::wallpaper::Picture::Colour(r, g, b) => (format!("rgb:{r},{g},{b}"), 0, None),
+        os::wallpaper::Picture::File(f) => {
+            let meta = std::fs::metadata(f).ok();
+            let len = meta.as_ref().map_or(0, |m| m.len());
+            let mtime = meta.and_then(|m| m.modified().ok());
+            (f.clone(), len, mtime)
+        }
+    }
+}
+
 /// `screens`: the ones that need a blurred picture, as id, x, y, width, height.
 pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i32, i32)>, blur: usize) {
+    static CACHE: Mutex<WallCache> = Mutex::new(WallCache { main: None, screens: Vec::new() });
     let link = link.clone();
     thread("wallpaper", move || {
-        let small = os::wallpaper::pixels(&os::wallpaper::current(main.0, main.1), 320, 180);
-        let accent = smooth_core::color::accent(&small.rgba());
+        let main_pic = os::wallpaper::current(main.0, main.1);
+        let main_k = wall_key(&main_pic);
+        let (small, accent) = {
+            let cached = CACHE.lock().unwrap().main.as_ref().filter(|c| c.0 == main_k).map(|c| (c.1.clone(), c.2));
+            if let Some(hit) = cached {
+                hit
+            } else {
+                let s = os::wallpaper::pixels(&main_pic, 320, 180);
+                let a = smooth_core::color::accent(&s.rgba());
+                CACHE.lock().unwrap().main = Some((main_k, s.clone(), a));
+                (s, a)
+            }
+        };
+        if screens.is_empty() {
+            // Free cached downscaled screen bitmaps when Wallpaper glass is not active.
+            let mut cache = CACHE.lock().unwrap();
+            cache.screens.clear();
+            cache.screens.shrink_to_fit();
+            link.send(Msg::Wallpaper(small, accent, vec![]));
+            return;
+        }
+        let mut next_cache = Vec::with_capacity(screens.len());
         let blurred = screens
             .into_iter()
             .map(|(id, x, y, w, h)| {
-                let mut p = os::wallpaper::pixels(&os::wallpaper::current(x + w / 2, y + h / 2), (w / 8).max(1) as u32, (h / 8).max(1) as u32);
+                let pic = os::wallpaper::current(x + w / 2, y + h / 2);
+                let k = wall_key(&pic);
+                let cached = CACHE.lock().unwrap().screens.iter().find(|c| c.0 == id && c.1 == w && c.2 == h && c.3 == k).map(|c| c.4.clone());
+                let raw = cached.unwrap_or_else(|| os::wallpaper::pixels(&pic, (w / 10).max(1) as u32, (h / 10).max(1) as u32));
+                next_cache.push((id, w, h, k, raw.clone()));
+                let mut p = raw;
                 if blur > 0 {
                     p.blur(blur);
                 }
                 (id, p)
             })
             .collect();
+        CACHE.lock().unwrap().screens = next_cache;
         link.send(Msg::Wallpaper(small, accent, blurred));
     });
 }

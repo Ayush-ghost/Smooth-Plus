@@ -503,7 +503,7 @@ impl App {
                 } else if widget.is_some() {
                     1000
                 } else {
-                    2000
+                    3000
                 },
             );
         } else if !stats {
@@ -1021,8 +1021,10 @@ impl App {
             Msg::Taken(yes) => self.taken(yes),
             Msg::Icon(k, p) => {
                 // Whatever is still in use will be asked for again.
-                if st.icons.borrow().len() > 500 {
-                    st.icons.borrow_mut().retain(|k, _| k.starts_with("tray:"));
+                if st.icons.borrow().len() > 160 {
+                    let mut icons = st.icons.borrow_mut();
+                    icons.retain(|k, _| k.starts_with("tray:"));
+                    icons.shrink_to_fit();
                 }
                 st.icons.borrow_mut().insert(k, p.map(|p| Bitmap::new(p.w, p.h, p.bgra)));
                 self.dirty |= topic::ICONS;
