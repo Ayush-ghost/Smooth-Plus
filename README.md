@@ -1,2 +1,125 @@
-# Smooth-Plus
-Floating glass shell for Windows 11 with dynamic edge glow, live wallpaper blur controls, and an auto-hide toggle. Built on fursonek/smooth (GPL-3.0).
+<p align="center">
+  <img src="docs/images/banner.jpg" width="100%" alt="Smooth+ — Floating Glass Shell for Windows 11 · v1.0">
+</p>
+
+<h1 align="center">Smooth+</h1>
+
+<p align="center">
+  A sleek floating glass shell for <strong>Windows 11</strong> — featuring dynamic wallpaper-matched edge glow, live blur controls, and a one-click auto-hide taskbar toggle.
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/version-v1.0-0ea5e9?style=flat-square" alt="Version v1.0">
+  <img src="https://img.shields.io/badge/platform-Windows%2011-0078D4?style=flat-square&logo=windows11&logoColor=white" alt="Windows 11">
+  <img src="https://img.shields.io/badge/built%20with-Rust-orange?style=flat-square&logo=rust&logoColor=white" alt="Built with Rust">
+  <img src="https://img.shields.io/badge/license-GPL--3.0-22c55e?style=flat-square" alt="License GPL-3.0">
+</p>
+
+<p align="center">
+  <a href="https://github.com/Ayush-ghost/Smooth-Plus/releases/latest"><strong>⬇ Download Smooth+.exe (v1.0)</strong></a> ·
+  <a href="#whats-new-in-smooth-v10">What's New</a> ·
+  <a href="#installation">Install</a> ·
+  <a href="#recommended-glass-settings">Glass Tips</a> ·
+  <a href="https://github.com/fursonek/smooth">Upstream Project</a>
+</p>
+
+---
+
+## What's New in Smooth+ v1.0
+
+<p align="center">
+  <img src="docs/images/features-v1.jpg" width="100%" alt="What's New in Smooth+ v1.0: Dynamic Edge Glow, Blur Controls, Auto-Hide Toggle">
+</p>
+
+Built on top of [fursonek/smooth](https://github.com/fursonek/smooth) (GPL-3.0), **Smooth+ v1.0** adds:
+
+- **Full `Smooth+` Rebrand** — Display name, executable metadata (`Smooth+.exe`), Start Menu shortcut, install folder, and uninstall entry updated to `Smooth+`. Keeps `%LOCALAPPDATA%\Smooth` as the data directory so existing settings carry over seamlessly.
+- **Dynamic Edge Glow Fix ([PR #953](https://github.com/fursonek/smooth/pull/953))** — The opening glow light at the bottom screen edge now updates automatically whenever your wallpaper or accent color changes (instead of staying stuck on the default blue).
+- **Blur Toggle & Live Intensity Slider** (*Settings → Appearance → Glass*) — Turn wallpaper blur **On/Off** and drag the **Blur intensity** slider (`0`–`30 px`) in real time.
+- **Auto-Hide Taskbar Switch** (*Settings → Bar → Position*) — Simple **On / Off** toggle right above *Hide by itself* (On = `Always`, Off = `Never`; stays synced with *When in the way*).
+
+---
+
+## Screenshots
+
+| Dark Theme | Light Theme |
+| :---: | :---: |
+| ![Dark Theme](docs/images/dark.jpg) | ![Light Theme](docs/images/light.jpg) |
+
+<p align="center">
+  <img src="docs/images/clipboard.jpg" width="90%" alt="Smooth+ Clipboard History and Screenshot Shelf">
+</p>
+
+---
+
+## Core Features
+
+- **Floating Glass Islands** — Separate, reorderable islands for apps, clock/weather, CPU, memory, disks, network, GitHub activity, screen time, wallpaper, and tray icons.
+- **Dynamic Center Pill** — Shows live media playback with sound wave, timers, focus mode, upcoming calendar events, login codes, microphone/camera indicators, and notifications.
+- **Native Performance** — Single standalone Rust executable rendered with the native Windows compositor. No Electron, no browser engine, no background service, no account, and no telemetry.
+- **Built-in Utilities** — Start & search menu, live `Alt+Tab` window switcher, quick settings, clipboard history (`Win+V`), and drag-and-drop screenshot shelf.
+- **Safe Taskbar Guard** — A lightweight watchdog restores the native Windows taskbar automatically if Smooth+ closes or crashes.
+
+---
+
+## Installation
+
+Grab **`Smooth+.exe`** from the [**Releases**](https://github.com/Ayush-ghost/Smooth-Plus/releases/latest) page — it is a single standalone executable (no separate installer wizard needed).
+
+| Command | What it does |
+| :--- | :--- |
+| `Smooth+.exe --try` | Test safely alongside your normal Windows taskbar without changing anything |
+| `Smooth+.exe` | Run directly (portable) |
+| `Smooth+.exe --install` | Install to `%LOCALAPPDATA%\Programs\Smooth+` with Start Menu & *Installed apps* entry |
+| `Smooth+.exe --quit` | Quit cleanly and restore the Windows taskbar |
+| `Smooth+.exe --uninstall` | Remove Smooth+ (asks before deleting settings/notes) |
+
+> **SmartScreen Notice:** Because `Smooth+.exe` is not code-signed with a paid certificate, Windows may show *"Windows protected your PC"* on first run. Click **More info → Run anyway**.
+
+---
+
+## Recommended Glass Settings
+
+If **Live** glass appears solid black on your GPU/Windows build, switch to **Wallpaper** glass in *Settings → Appearance → Glass* (or copy `example-config.toml` from the release into `%LOCALAPPDATA%\Smooth\config.toml`):
+
+```toml
+[general]
+updates = false      # Keep Smooth+ from being overwritten by upstream updates
+
+[look]
+theme = "auto"
+glass = "wallpaper"
+tint = 0.3
+blur_on = true
+blur = 9             # Adjust 0–30 px in Settings → Appearance → Glass
+accent = ""          # Automatically matches your wallpaper (including edge glow)
+
+[bar]
+hide = "always"      # Windows-style auto-hide (toggle in Settings → Bar)
+```
+
+> **Tip:** Smooth+ reads wallpapers without applying JPEG EXIF rotation tags. If a photo's blurred tint looks rotated sideways, save an upright copy with the EXIF orientation tag removed.
+
+---
+
+## Building from Source
+
+Requires Rust (`stable` MSVC toolchain) and Visual Studio 2022 C++ Build Tools:
+
+```powershell
+cargo test --workspace --locked
+cargo build --release --locked -p smooth-shell
+```
+
+The compiled executable will be at `target\release\smooth.exe` (rename to `Smooth+.exe` when distributing).
+
+---
+
+## Credits & License
+
+**Smooth+** is licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see [LICENSE](LICENSE).
+
+- **Upstream repository & core shell:** **[fursonek/smooth](https://github.com/fursonek/smooth)** — huge credit to the Smooth creator and contributors for building the original native Rust Windows 11 shell.
+- **Dynamic edge glow fix:** **[fursonek/smooth#953](https://github.com/fursonek/smooth/pull/953)** — upstream pull request fixing edge glow accent updates.
+- **Built & customized with:** **[Antigravity](https://antigravity.google)** — assisted with diagnosing the live-glass and EXIF wallpaper bugs, applying PR #953, adding the blur toggle/slider and auto-hide switch, branding Smooth+, creating the showcase visuals, and packaging the v1.0 release.
+- Smooth+ is an independent open-source project and is not affiliated with or endorsed by Microsoft. Windows is a trademark of Microsoft.
