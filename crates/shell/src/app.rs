@@ -219,7 +219,8 @@ pub struct App {
     pub flight: Option<crate::clips::Flight>,
     pub shots: smooth_core::stash::ShotOffers,
     /// What Windows shows the volume in, and whether the pill does it instead.
-    bubble: (isize, smooth_core::bubble::Bubble),
+    pub(crate) bubble: (isize, smooth_core::bubble::Bubble),
+    brightness_bubble: smooth_core::bubble::Bubble,
     /// The last version of a screenshot that is being drawn on.
     pub sketch: Option<u64>,
     /// What is being dragged into another program.
@@ -323,6 +324,7 @@ impl App {
             flight: None,
             shots: Default::default(),
             bubble: Default::default(),
+            brightness_bubble: Default::default(),
             sketch: None,
             taking: None,
             reveal: false,
@@ -971,6 +973,9 @@ impl App {
                     self.dirty |= topic::SOUND;
                     if let Some(level) = changed {
                         self.brightness_shown(level);
+                        if self.brightness_bubble.volume(Instant::now()) && !self.game && !self.run.trial {
+                            wins::hide_bubble(self.bubble.0);
+                        }
                     }
                 }
             }
@@ -995,9 +1000,16 @@ impl App {
             }
             Msg::Windows(wins::Change::Moved) => self.after(Tick::Look, 60),
             Msg::Windows(wins::Change::Bubble(h)) => {
+                let now = Instant::now();
                 self.bubble.0 = h;
-                if self.bubble.1.window(Instant::now()) {
+                if self.bubble.1.window(now) {
                     self.instead_of_bubble();
+                }
+                if self.brightness_bubble.window(now) && !self.game && !self.run.trial {
+                    wins::hide_bubble(self.bubble.0);
+                    self.brightness_shown(self.st.brightness_level);
+                } else {
+                    let _ = self.to.light.send(power::Cmd::CheckPanel);
                 }
             }
             Msg::Windows(wins::Change::Taskbar) => {

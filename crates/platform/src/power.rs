@@ -146,6 +146,7 @@ pub struct Screen {
 #[derive(Clone, Copy, Debug)]
 pub enum Cmd {
     Refresh,
+    CheckPanel,
     Set(isize, f32),
 }
 
@@ -366,8 +367,8 @@ pub fn brightness(post: Post<Vec<Screen>>) -> Sender<Cmd> {
         let mut panel_id: Option<isize> = None;
         let mut has_panel = true;
         loop {
-            let (mut look, mut set) = (false, vec![]);
-            let first = match rx.recv_timeout(std::time::Duration::from_millis(650)) {
+            let (mut look, mut check_panel, mut set) = (false, false, vec![]);
+            let first = match rx.recv_timeout(std::time::Duration::from_millis(400)) {
                 Ok(c) => Some(c),
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => None,
                 Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
@@ -377,13 +378,17 @@ pub fn brightness(post: Post<Vec<Screen>>) -> Sender<Cmd> {
                 for c in std::iter::once(first).chain(rx.try_iter()) {
                     match c {
                         Cmd::Refresh => look = true,
+                        Cmd::CheckPanel => check_panel = true,
                         Cmd::Set(m, v) => {
                             set.retain(|s: &(isize, f32)| s.0 != m);
                             set.push((m, v.clamp(0.0, 1.0)));
                         }
                     }
                 }
-            } else if has_panel {
+            } else {
+                check_panel = true;
+            }
+            if check_panel && has_panel {
                 // Lightweight check for laptop brightness keys; skips slow DDC/CI external monitors.
                 if panel_id.is_none() {
                     panel_id = own(&crate::util::monitors());
