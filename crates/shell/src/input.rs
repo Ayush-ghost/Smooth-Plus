@@ -542,7 +542,7 @@ impl App {
                 }
                 let _ = self.to.light.send(smooth_platform::power::Cmd::Set(*m, v));
                 if !self.game && !self.run.trial {
-                    smooth_platform::wins::hide_all_bubbles();
+                    smooth_platform::wins::hide_bubble(self.bubble.0);
                 }
                 self.brightness_shown(v);
             }
