@@ -363,15 +363,47 @@ pub fn brightness(post: Post<Vec<Screen>>) -> Sender<Cmd> {
     crate::util::thread("brightness", move || {
         let mut screens: Vec<Screen> = vec![];
         let own = |all: &[crate::util::Monitor]| own_panel(all, built_in_names().as_deref());
-        while let Ok(first) = rx.recv() {
-            // A dragged slider sends many values; only the last one for each screen matters.
+        let mut panel_id: Option<isize> = None;
+        let mut has_panel = true;
+        loop {
             let (mut look, mut set) = (false, vec![]);
-            for c in std::iter::once(first).chain(rx.try_iter()) {
-                match c {
-                    Cmd::Refresh => look = true,
-                    Cmd::Set(m, v) => {
-                        set.retain(|s: &(isize, f32)| s.0 != m);
-                        set.push((m, v.clamp(0.0, 1.0)));
+            let first = match rx.recv_timeout(std::time::Duration::from_millis(650)) {
+                Ok(c) => Some(c),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => None,
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+            };
+            if let Some(first) = first {
+                // A dragged slider sends many values; only the last one for each screen matters.
+                for c in std::iter::once(first).chain(rx.try_iter()) {
+                    match c {
+                        Cmd::Refresh => look = true,
+                        Cmd::Set(m, v) => {
+                            set.retain(|s: &(isize, f32)| s.0 != m);
+                            set.push((m, v.clamp(0.0, 1.0)));
+                        }
+                    }
+                }
+            } else if has_panel {
+                // Lightweight check for laptop brightness keys; skips slow DDC/CI external monitors.
+                if panel_id.is_none() {
+                    panel_id = own(&crate::util::monitors());
+                    if panel_id.is_none() {
+                        has_panel = false;
+                    }
+                }
+                if let Some(id) = panel_id {
+                    match panel(None) {
+                        Some(now) => {
+                            if let Some(s) = screens.iter_mut().find(|s| s.monitor == id) {
+                                if (s.level - now).abs() > 0.005 {
+                                    s.level = now;
+                                    post(screens.clone());
+                                }
+                            } else {
+                                look = true;
+                            }
+                        }
+                        None => has_panel = false,
                     }
                 }
             }
@@ -386,6 +418,8 @@ pub fn brightness(post: Post<Vec<Screen>>) -> Sender<Cmd> {
             if look {
                 let all = crate::util::monitors();
                 let mine = own(&all);
+                panel_id = mine;
+                has_panel = mine.is_some();
                 screens = all.iter().filter_map(|m| level(m.id, mine, None).map(|level| Screen { monitor: m.id, level })).collect();
                 post(screens.clone());
             }

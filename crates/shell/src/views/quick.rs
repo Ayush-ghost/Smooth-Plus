@@ -164,11 +164,17 @@ fn main(ui: &mut Ui, mut a: Rect) {
         ),
     }
     let bt = n.bluetooth.unwrap_or(false);
-    let sub = match n.devices.iter().find(|d| d.connected) {
-        _ if n.bluetooth.is_none() => tr("Not available"),
-        _ if !bt => tr("Off"),
-        Some(d) => &d.name,
-        None => tr("On"),
+    let connected: Vec<&str> = n.devices.iter().filter(|d| d.connected).map(|d| d.name.as_str()).collect();
+    let sub_owned;
+    let sub = if n.bluetooth.is_none() {
+        tr("Not available")
+    } else if !bt {
+        tr("Off")
+    } else if !connected.is_empty() {
+        sub_owned = connected.join(", ");
+        &sub_owned
+    } else {
+        tr("On")
     };
     wide(ui, row[1], g::BLUETOOTH, "Bluetooth", sub, bt, Act::Bluetooth(!bt), n.bluetooth.map(|_| Act::Open(What::Quick(Quick::Bluetooth))));
     a.cut_top(8.0);

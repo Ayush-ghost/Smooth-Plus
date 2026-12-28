@@ -290,7 +290,12 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.text(&degrees(st, w.temp), 13.0, 600, c.text);
                 });
             }
-            let now = format!("{}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(st.sound.volume));
+            let bt_names: Vec<&str> = st.net.devices.iter().filter(|d| d.connected).map(|d| d.name.as_str()).collect();
+            let now = if bt_names.is_empty() {
+                format!("{}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(st.sound.volume))
+            } else {
+                format!("{}, {}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, bt_names.join(", "), percent(st.sound.volume))
+            };
             chunk(f, tr("Quick settings"), now, Act::Toggle(What::Quick(Quick::Main)), &mut |f| {
                 if !st.in_use.microphone.is_empty() {
                     f.icon(g::MIC, 13.0, c.warn);
@@ -708,6 +713,20 @@ fn pill(f: &mut Flow, st: &State) {
             let v = if st.sound.muted { 0.0 } else { st.sound.volume };
             f.gap(16.0);
             f.icon(volume_glyph(st), 16.0, c.text);
+            f.gap(12.0);
+            f.add(130.0, |ui, r| {
+                let b = rect(r.x, r.cy() - 3.0, r.w, 6.0);
+                ui.p.fill(b, 3.0, c.track);
+                ui.p.fill(rect(b.x, b.y, (b.w * v).max(if v > 0.0 { 6.0 } else { 0.0 }), b.h), 3.0, c.accent);
+            });
+            f.gap(12.0);
+            f.sized(&percent(v), "100%", 13.0, 600, c.text);
+            f.gap(16.0);
+        }
+        Pill::Brightness => {
+            let v = st.brightness_level.clamp(0.0, 1.0);
+            f.gap(16.0);
+            f.icon(g::SUN, 16.0, c.text);
             f.gap(12.0);
             f.add(130.0, |ui, r| {
                 let b = rect(r.x, r.cy() - 3.0, r.w, 6.0);

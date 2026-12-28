@@ -411,8 +411,10 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
                 }
             }
             net.scanning = pending.is_some();
-            if devices {
-                net.devices = if net.bluetooth == Some(true) { paired() } else { vec![] };
+            if net.bluetooth != Some(true) {
+                net.devices.clear();
+            } else if devices || net.devices.is_empty() {
+                net.devices = paired();
             }
             if last.as_ref() != Some(&net) {
                 last = Some(net.clone());
