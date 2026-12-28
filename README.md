@@ -71,8 +71,6 @@ Grab **`Smooth+.exe`** from the [**Releases**](https://github.com/Ayush-ghost/Sm
 | `Smooth+.exe --try` | Test safely alongside your normal Windows taskbar without changing anything |
 | `Smooth+.exe` | Run directly (portable) |
 | `Smooth+.exe --install` | Install to `%LOCALAPPDATA%\Programs\Smooth+` with Start Menu & *Installed apps* entry |
-| `Smooth+.exe --quit` | Quit cleanly and restore the Windows taskbar |
-| `Smooth+.exe --uninstall` | Remove Smooth+ (asks before deleting settings/notes) |
 
 > **SmartScreen Notice:** Because `Smooth+.exe` is not code-signed with a paid certificate, Windows may show *"Windows protected your PC"* on first run. Click **More info → Run anyway**.
 
@@ -80,7 +78,7 @@ Grab **`Smooth+.exe`** from the [**Releases**](https://github.com/Ayush-ghost/Sm
 
 ## Recommended Glass Settings
 
-If **Live** glass appears solid black on your GPU/Windows build, switch to **Wallpaper** glass in *Settings → Appearance → Glass* (or copy `example-config.toml` from the release into `%LOCALAPPDATA%\Smooth\config.toml`):
+If **Live** glass appears solid black on your GPU/Windows build, switch to **Wallpaper** glass in *Settings → Appearance → Glass* (or edit `%LOCALAPPDATA%\Smooth\config.toml`):
 
 ```toml
 [general]
@@ -123,3 +121,14 @@ The compiled executable will be at `target\release\smooth.exe` (rename to `Smoot
 - **Dynamic edge glow fix:** **[fursonek/smooth#953](https://github.com/fursonek/smooth/pull/953)** — upstream pull request fixing edge glow accent updates.
 - **Built & customized with:** **[Antigravity](https://antigravity.google)** — assisted with diagnosing the live-glass and EXIF wallpaper bugs, applying PR #953, adding the blur toggle/slider and auto-hide switch, branding Smooth+, creating the showcase visuals, and packaging the v1.0 release.
 - Smooth+ is an independent open-source project and is not affiliated with or endorsed by Microsoft. Windows is a trademark of Microsoft.
+
+---
+
+## Uninstalling
+
+You can close or completely remove **Smooth+** at any time:
+
+- **Quit and restore the Windows taskbar:** Run `Smooth+.exe --quit` (or click **Quit** in *Settings → About*).
+- **Uninstall via Windows Settings:** Open **Settings → Apps → Installed apps → Smooth+ → Uninstall**.
+- **Uninstall via command line:** Run `Smooth+.exe --uninstall` (removes the installed executable, Start Menu shortcut, and startup entry, and asks before deleting your settings/notes in `%LOCALAPPDATA%\Smooth`).
+- **Force-restore the Windows taskbar (if ever needed):** Run `Smooth+.exe --restore`.
