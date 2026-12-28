@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Ayush-ghost/Smooth-Plus/releases/latest"><strong>⬇ Download Smooth+.exe (v1.0)</strong></a> ·
+  <a href="https://github.com/Ayush-ghost/Smooth-Plus/releases/download/v1.0/Smooth%2B.exe"><strong>⬇ Download Smooth+.exe (v1.0)</strong></a> ·
   <a href="#whats-new-in-smooth-v10">What's New</a> ·
   <a href="#installation">Install</a> ·
   <a href="#recommended-glass-settings">Glass Tips</a> ·
@@ -64,13 +64,14 @@ Built on top of [fursonek/smooth](https://github.com/fursonek/smooth) (GPL-3.0),
 
 ## Installation
 
-Grab **`Smooth+.exe`** from the [**Releases**](https://github.com/Ayush-ghost/Smooth-Plus/releases/latest) page — it is a single standalone executable (no separate installer wizard needed).
+1. **Download [`Smooth+.exe`](https://github.com/Ayush-ghost/Smooth-Plus/releases/download/v1.0/Smooth%2B.exe)** directly from the [**v1.0 Release**](https://github.com/Ayush-ghost/Smooth-Plus/releases/tag/v1.0).
+2. **Double-click `Smooth+.exe`** to run it right away — it's a single standalone executable (no installer wizard required).
+3. *(Optional)* Run from a terminal if you want to install it permanently or test safely first:
 
 | Command | What it does |
 | :--- | :--- |
 | `Smooth+.exe --try` | Test safely alongside your normal Windows taskbar without changing anything |
-| `Smooth+.exe` | Run directly (portable) |
-| `Smooth+.exe --install` | Install to `%LOCALAPPDATA%\Programs\Smooth+` with Start Menu & *Installed apps* entry |
+| `Smooth+.exe --install` | Install to `%LOCALAPPDATA%\Programs\Smooth+` with a Start Menu shortcut & *Installed apps* entry |
 
 > **SmartScreen Notice:** Because `Smooth+.exe` is not code-signed with a paid certificate, Windows may show *"Windows protected your PC"* on first run. Click **More info → Run anyway**.
 
