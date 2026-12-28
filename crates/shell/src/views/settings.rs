@@ -224,9 +224,15 @@ fn rows(l: &mut List, p: Page) {
             );
             if let Some(q) = l.row(tr("Tint"), tr("How strongly the glass is coloured"), 230.0) {
                 let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
-                l.ui.slider(r, (cfg.look.tint - 0.3) / 0.65, None, tr("Tint"), Slide::Tint);
+                l.ui.slider(r, (cfg.look.tint / 0.95).clamp(0.0, 1.0), None, tr("Tint"), Slide::Tint);
             }
-            l.toggle("Blur", "Blur the wallpaper behind the glass", cfg.look.blur_on, |c| c.look.blur_on ^= true);
+            l.toggle("Blur", "Switches to Wallpaper background with zero tint", cfg.look.blur_on, |c| {
+                c.look.blur_on ^= true;
+                if c.look.blur_on {
+                    c.look.glass = Glass::Wallpaper;
+                    c.look.tint = 0.0;
+                }
+            });
             if let Some(q) = l.row("Blur intensity", "Applies to Wallpaper background", 250.0) {
                 let radius = cfg.look.blur_radius() as u32;
                 let slider = rect(q.right() - 198.0, q.cy() - 14.0, 132.0, 28.0);

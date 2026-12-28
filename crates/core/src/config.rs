@@ -169,7 +169,7 @@ pub struct General {
 pub struct Look {
     pub theme: Theme,
     pub glass: Glass,
-    /// 0.3 (clear) – 0.95 (nearly solid).
+    /// 0.0 (clear) – 0.95 (nearly solid).
     pub tint: f32,
     /// Whether wallpaper blur is enabled.
     pub blur_on: bool,
@@ -473,7 +473,7 @@ impl Config {
                 self.bar.order.insert(at.min(self.bar.order.len()), must);
             }
         }
-        self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
+        self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.0, 0.95) } else { 0.62 };
         self.look.blur = self.look.blur.clamp(Look::BLUR_MIN, Look::BLUR_MAX);
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {

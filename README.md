@@ -35,7 +35,7 @@ Built on top of [fursonek/smooth](https://github.com/fursonek/smooth) (GPL-3.0),
 
 - **Full `Smooth+` Rebrand** — Display name, executable metadata (`Smooth+.exe`), Start Menu shortcut, install folder, and uninstall entry updated to `Smooth+`. Keeps `%LOCALAPPDATA%\Smooth` as the data directory so existing settings carry over seamlessly.
 - **Dynamic Edge Glow Fix ([PR #953](https://github.com/fursonek/smooth/pull/953))** — The opening glow light at the bottom screen edge now updates automatically whenever your wallpaper or accent color changes (instead of staying stuck on the default blue).
-- **Blur Toggle & Live Intensity Slider** (*Settings → Appearance → Glass*) — Turn wallpaper blur **On/Off** and drag the **Blur intensity** slider (`0`–`30 px`) in real time.
+- **Blur Toggle & Live Intensity Slider** (*Settings → Appearance → Glass*) — Turn wallpaper blur **On/Off** and drag the **Blur intensity** slider (`0`–`30 px`) in real time. Turning Blur **On** automatically switches **Background** to **Wallpaper** and sets **Tint** to **0** (truly clear blurred glass; tint range expanded to `0.0`–`0.95`).
 - **Auto-Hide Taskbar Switch** (*Settings → Bar → Position*) — Simple **On / Off** toggle right above *Hide by itself* (On = `Always`, Off = `Never`; stays synced with *When in the way*).
 
 ---
@@ -89,7 +89,7 @@ updates = false      # Keep Smooth+ from being overwritten by upstream updates
 [look]
 theme = "auto"
 glass = "wallpaper"
-tint = 0.3
+tint = 0.0
 blur_on = true
 blur = 9             # Adjust 0–30 px in Settings → Appearance → Glass
 accent = ""          # Automatically matches your wallpaper (including edge glow)

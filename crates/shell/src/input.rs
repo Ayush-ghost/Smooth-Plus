@@ -549,11 +549,16 @@ impl App {
                     self.dirty |= topic::MEDIA;
                 }
             }
-            Slide::Tint => self.set(|c| c.look.tint = 0.3 + 0.65 * v),
+            Slide::Tint => self.set(|c| c.look.tint = (0.95 * v).clamp(0.0, 0.95)),
             Slide::Blur => self.set(|c| {
                 let b = (smooth_core::config::Look::BLUR_MIN as f32 + (smooth_core::config::Look::BLUR_MAX - smooth_core::config::Look::BLUR_MIN) as f32 * v).round() as u32;
+                let was_on = c.look.blur_on;
                 c.look.blur = b;
                 c.look.blur_on = b > 0;
+                if !was_on && c.look.blur_on {
+                    c.look.glass = smooth_core::config::Glass::Wallpaper;
+                    c.look.tint = 0.0;
+                }
             }),
             Slide::IconSize => self.set(|c| c.bar.icon_size = (Bar::ICON_SIZE_MIN + (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN) * v).round()),
         }
