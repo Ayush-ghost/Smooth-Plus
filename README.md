@@ -80,15 +80,22 @@ Built on top of [fursonek/smooth](https://github.com/fursonek/smooth) (GPL-3.0),
 - **Tighter icon bitmap cache (`500` → `160` + `shrink_to_fit()`)** — releases unused icon memory earlier.
 - **Reduced idle stats polling (`2s` → `3s`)** — ~33% fewer background CPU wakeups on the idle bar (open widget panels stay at `1s`).
 - **Cached downscaled wallpaper sources (`1/10` scale)** — dragging the Blur intensity slider skips re-decoding full wallpaper images from disk, uses ~36% fewer blur pixels, and frees the cache when *Wallpaper* glass is off.
-- **Tight release build** — compiled with fat LTO, `opt-level = "s"`, `codegen-units = 1`, and stripped symbols (`4.16 MB` standalone executable).
+- **Tight release build** — compiled with fat LTO, `opt-level = "s"`, `codegen-units = 1`, and stripped symbols (`~4.18 MB` standalone executable).
 
 ---
 
 ## Installation
 
+Choose how you want to run **Smooth+**:
+
+### Try Safely First (no permanent changes)
+1. **Download `Smooth+ Try.exe`** from the [**v1.0 Release**](https://github.com/Ayush-ghost/Smooth-Plus/releases/tag/v1.0).
+2. **Double-click `Smooth+ Try.exe`** — it runs safely alongside your normal Windows taskbar without replacing it or changing any system settings. *(Any copy of `Smooth+.exe` with `try` in its filename automatically opens in safe try mode.)*
+
+### Full App / Install
 1. **Download [`Smooth+.exe`](https://github.com/Ayush-ghost/Smooth-Plus/releases/download/v1.0/Smooth%2B.exe)** directly from the [**v1.0 Release**](https://github.com/Ayush-ghost/Smooth-Plus/releases/tag/v1.0).
 2. **Double-click `Smooth+.exe`** to run it right away — it's a single standalone executable (no installer wizard required).
-3. *(Optional)* Run from a terminal if you want to install it permanently or test safely first:
+3. *(Optional)* Run from a terminal if you want to install it permanently or test safely:
 
 | Command | What it does |
 | :--- | :--- |
@@ -163,6 +170,7 @@ Like **Smooth+**, found a bug, or have an idea?
 
 You can close or completely remove **Smooth+** at any time:
 
+- **Removing `Smooth+ Try.exe`:** It makes no permanent changes — simply click **Quit** in *Settings → About* (or run `"Smooth+ Try.exe" --quit`) and delete `Smooth+ Try.exe`.
 - **Quit and restore the Windows taskbar:** Run `Smooth+.exe --quit` (or click **Quit** in *Settings → About*).
 - **Uninstall via Windows Settings:** Open **Settings → Apps → Installed apps → Smooth+ → Uninstall**.
 - **Uninstall via command line:** Run `Smooth+.exe --uninstall` (removes the installed executable, Start Menu shortcut, and startup entry, and asks before deleting your settings/notes in `%LOCALAPPDATA%\Smooth`).
