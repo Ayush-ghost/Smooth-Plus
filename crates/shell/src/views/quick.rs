@@ -164,7 +164,7 @@ fn main(ui: &mut Ui, mut a: Rect) {
         ),
     }
     let bt = n.bluetooth.unwrap_or(false);
-    let connected: Vec<&str> = n.devices.iter().filter(|d| d.connected).map(|d| d.name.as_str()).collect();
+    let connected: Vec<String> = n.devices.iter().filter(|d| d.connected).map(|d| d.label()).collect();
     let sub_owned;
     let sub = if n.bluetooth.is_none() {
         tr("Not available")

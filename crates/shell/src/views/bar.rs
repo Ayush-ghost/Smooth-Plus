@@ -290,7 +290,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.text(&degrees(st, w.temp), 13.0, 600, c.text);
                 });
             }
-            let bt_names: Vec<&str> = st.net.devices.iter().filter(|d| d.connected).map(|d| d.name.as_str()).collect();
+            let bt_names: Vec<String> = st.net.devices.iter().filter(|d| d.connected).map(|d| d.label()).collect();
             let now = if bt_names.is_empty() {
                 format!("{}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(st.sound.volume))
             } else {

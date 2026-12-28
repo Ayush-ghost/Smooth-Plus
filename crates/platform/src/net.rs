@@ -28,6 +28,15 @@ pub struct Bluetooth {
     pub connected: bool,
     pub battery: Option<u8>,
 }
+impl Bluetooth {
+    /// Device name, with battery percentage when Windows reports it.
+    pub fn label(&self) -> String {
+        match self.battery {
+            Some(b) => format!("{} · {b}%", self.name),
+            None => self.name.clone(),
+        }
+    }
+}
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Net {
     pub online: bool,
@@ -319,7 +328,8 @@ fn paired() -> Vec<Bluetooth> {
                 .collect())
         };
         for (name, v) in levels().unwrap_or_default() {
-            if let Some(d) = out.iter_mut().find(|d| d.connected && name.starts_with(&d.name)) {
+            let low = name.to_lowercase();
+            if let Some(d) = out.iter_mut().find(|d| d.connected && (low.starts_with(&d.name.to_lowercase()) || low.contains(&d.name.to_lowercase()))) {
                 d.battery = Some(v.min(100));
             }
         }

@@ -38,7 +38,7 @@ Built on top of [fursonek/smooth](https://github.com/fursonek/smooth) (GPL-3.0),
 - **Blur Toggle & Live Intensity Slider** (*Settings → Appearance → Glass*) — Turn wallpaper blur **On/Off** and drag the **Blur intensity** slider (`0`–`30 px`) in real time. Turning Blur **On** automatically switches **Background** to **Wallpaper** and sets **Tint** to **0** (truly clear blurred glass; tint range expanded to `0.0`–`0.95`).
 - **Auto-Hide Taskbar Switch** (*Settings → Bar → Position*) — Simple **On / Off** toggle right above *Hide by itself* (On = `Always`, Off = `Never`; stays synced with *When in the way*).
 - **Live Brightness Pill Slider** — Adjusting brightness (via slider or laptop brightness keys) pops up a clean sun + slider pill matching the volume bubble, even when the taskbar is auto-hidden.
-- **Connected Bluetooth Device Name** — The Quick Settings Bluetooth tile and status tooltip now always show the name(s) of your connected Bluetooth device(s).
+- **Connected Bluetooth Device Name & Battery** — The Quick Settings Bluetooth tile and status tooltip now always show connected Bluetooth device name(s) along with their battery percentage (e.g., `Headphones · 80%`) when reported by Windows.
 
 ---
 
