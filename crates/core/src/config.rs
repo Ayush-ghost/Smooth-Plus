@@ -342,7 +342,7 @@ impl Default for Look {
             theme: Theme::Auto,
             glass: Glass::Live,
             tint: 0.62,
-            blur_on: true,
+            blur_on: false,
             blur: 9,
             accent: String::new(),
             font: String::new(),

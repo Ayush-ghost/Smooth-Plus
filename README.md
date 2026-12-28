@@ -89,12 +89,12 @@ updates = false      # Keep Smooth+ from being overwritten by upstream updates
 theme = "auto"
 glass = "wallpaper"
 tint = 0.0
-blur_on = true
+blur_on = false     # Toggle On in Settings → Appearance → Glass for blurred wallpaper glass
 blur = 9             # Adjust 0–30 px in Settings → Appearance → Glass
 accent = ""          # Automatically matches your wallpaper (including edge glow)
 
 [bar]
-hide = "always"      # Windows-style auto-hide (toggle in Settings → Bar)
+hide = "never"       # Toggle On in Settings → Bar for Windows-style auto-hide
 ```
 
 > **Tip:** Smooth+ reads wallpapers without applying JPEG EXIF rotation tags. If a photo's blurred tint looks rotated sideways, save an upright copy with the EXIF orientation tag removed.
