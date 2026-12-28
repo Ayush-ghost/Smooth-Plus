@@ -92,6 +92,7 @@ Built on top of [fursonek/smooth](https://github.com/fursonek/smooth) (GPL-3.0),
 
 | Command | What it does |
 | :--- | :--- |
+| `Smooth+ Try.exe` | Standalone try build — double-click to test safely alongside your normal Windows taskbar |
 | `Smooth+.exe --try` | Test safely alongside your normal Windows taskbar without changing anything |
 | `Smooth+.exe --install` | Install to `%LOCALAPPDATA%\Programs\Smooth+` with a Start Menu shortcut & *Installed apps* entry |
 

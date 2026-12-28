@@ -56,7 +56,7 @@ fn main() {
     let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     smooth_core::i18n::set_language(util::system_look().language);
     match first {
-        "" | "--try" => run(first == "--try"),
+        "" | "--try" => run(first == "--try" || try_by_name()),
         "--render" => {
             if let Err(e) = render::run(&args[1..]) {
                 eprintln!("{e}");
@@ -83,6 +83,10 @@ fn main() {
             std::process::exit(2);
         }
     }
+}
+
+fn try_by_name() -> bool {
+    std::env::current_exe().ok().and_then(|p| p.file_stem().map(|n| n.to_string_lossy().to_lowercase())).is_some_and(|n| n.contains("try"))
 }
 
 fn run(trial: bool) {
