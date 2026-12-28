@@ -118,6 +118,7 @@ The compiled executable will be at `target\release\smooth.exe` (rename to `Smoot
 
 **Smooth+** is licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see [LICENSE](LICENSE).
 
+- **All modifications in Smooth+ were done by Ayush Sharma.**
 - **Upstream repository & core shell:** **[fursonek/smooth](https://github.com/fursonek/smooth)** — huge credit to the Smooth creator and contributors for building the original native Rust Windows 11 shell.
 - **Dynamic edge glow fix:** **[fursonek/smooth#953](https://github.com/fursonek/smooth/pull/953)** — upstream pull request fixing edge glow accent updates.
 - **Built & customized with:** **[Antigravity](https://antigravity.google)** — assisted with diagnosing the live-glass and EXIF wallpaper bugs, applying PR #953, adding the blur toggle/slider and auto-hide switch, branding Smooth+, creating the showcase visuals, and packaging the v1.0 release.
