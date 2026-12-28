@@ -62,6 +62,26 @@ Built on top of [fursonek/smooth](https://github.com/fursonek/smooth) (GPL-3.0),
 
 ---
 
+## Performance & Resource Usage
+
+**Smooth+** is tuned to stay lightweight on low-end PCs (native Rust + Windows compositor, zero Electron/WebView overhead):
+
+| Process | Private RAM | Working Set | Startup CPU |
+| :--- | :---: | :---: | :---: |
+| **`Smooth+.exe` (main shell)** | `~25.7 MB` | `~73.0 MB` | `~0.72s` *(~36% lower after optimizations)* |
+| **`Smooth+.exe` (watchdog guard)** | `~2.2 MB` | `~1.5 MB` | `~0.03s` |
+
+*Measured on Windows 11 (Intel UHD Graphics, release build).*
+
+### Low-End PC Optimizations
+- **Halved icon-loader threads (`4` → `2`)** — lower idle thread count and stack overhead.
+- **Tighter icon bitmap cache (`500` → `160` + `shrink_to_fit()`)** — releases unused icon memory earlier.
+- **Reduced idle stats polling (`2s` → `3s`)** — ~33% fewer background CPU wakeups on the idle bar (open widget panels stay at `1s`).
+- **Cached downscaled wallpaper sources (`1/10` scale)** — dragging the Blur intensity slider skips re-decoding full wallpaper images from disk, uses ~36% fewer blur pixels, and frees the cache when *Wallpaper* glass is off.
+- **Tight release build** — compiled with fat LTO, `opt-level = "s"`, `codegen-units = 1`, and stripped symbols (`4.16 MB` standalone executable).
+
+---
+
 ## Installation
 
 1. **Download [`Smooth+.exe`](https://github.com/Ayush-ghost/Smooth-Plus/releases/download/v1.0/Smooth%2B.exe)** directly from the [**v1.0 Release**](https://github.com/Ayush-ghost/Smooth-Plus/releases/tag/v1.0).
