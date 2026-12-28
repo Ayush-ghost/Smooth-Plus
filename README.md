@@ -136,6 +136,16 @@ The compiled executable will be at `target\release\smooth.exe` (rename to `Smoot
 
 ---
 
+## Feedback & Community
+
+Like **Smooth+**, found a bug, or have an idea?
+
+- **⭐ Star the repo** at the top right if you enjoy Smooth+.
+- **💬 [Join Discussions](https://github.com/Ayush-ghost/Smooth-Plus/discussions)** to upvote ideas, react with 👍 / 👎, and leave comments.
+- **🐛 [Open an Issue](https://github.com/Ayush-ghost/Smooth-Plus/issues)** to report bugs or request new features.
+
+---
+
 ## Credits & License
 
 **Smooth+** is licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see [LICENSE](LICENSE).
