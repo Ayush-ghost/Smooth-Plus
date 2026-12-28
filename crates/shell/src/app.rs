@@ -973,8 +973,9 @@ impl App {
                     self.dirty |= topic::SOUND;
                     if let Some(level) = changed {
                         self.brightness_shown(level);
-                        if self.brightness_bubble.volume(Instant::now()) && !self.game && !self.run.trial {
-                            wins::hide_bubble(self.bubble.0);
+                        self.brightness_bubble.volume(Instant::now());
+                        if !self.game && !self.run.trial {
+                            wins::hide_all_bubbles();
                         }
                     }
                 }
@@ -1006,7 +1007,7 @@ impl App {
                     self.instead_of_bubble();
                 }
                 if self.brightness_bubble.window(now) && !self.game && !self.run.trial {
-                    wins::hide_bubble(self.bubble.0);
+                    wins::hide_all_bubbles();
                     self.brightness_shown(self.st.brightness_level);
                 } else {
                     let _ = self.to.light.send(power::Cmd::CheckPanel);

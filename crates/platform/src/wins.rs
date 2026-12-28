@@ -499,11 +499,15 @@ pub fn listed_game(exe: &str) -> bool {
 
 /// What Explorer puts its own surfaces in: the bubbles for volume and brightness, but also Alt+Tab and Task View.
 const ISLAND: &str = "XamlExplorerHostIslandWindow";
+const ISLAND_WASDK: &str = "XamlExplorerHostIslandWindow_WASDK";
+fn is_island(cls: &str) -> bool {
+    cls == ISLAND || cls == ISLAND_WASDK
+}
 /// Small enough for a bubble. The others cover the screen, or most of it.
 fn bubble_size(r: RECT, screen: RECT) -> bool {
     let size = |r: RECT| (r.right - r.left, r.bottom - r.top);
     let ((w, h), (sw, sh)) = (size(r), size(screen));
-    w > 0 && h > 0 && w * 3 < sw && h * 6 < sh
+    w > 0 && h > 0 && w * 3 < sw && h * 4 < sh
 }
 fn is_bubble(h: HWND) -> bool {
     unsafe {
@@ -516,10 +520,25 @@ fn is_bubble(h: HWND) -> bool {
 pub fn hide_bubble(h: isize) {
     let h = hwnd(h);
     unsafe {
-        if IsWindowVisible(h).as_bool() && class(h) == ISLAND && is_bubble(h) {
+        if IsWindowVisible(h).as_bool() && is_island(&class(h)) && is_bubble(h) {
             // Not waiting: if Explorer hangs, the bar must not hang with it.
             let _ = ShowWindowAsync(h, SW_HIDE);
         }
+    }
+}
+/// Hide any visible Windows volume/brightness bubble (covers both classic and WASDK island hosts).
+/// Explorer shows it again by itself the next time, once Smooth+ is no longer running.
+pub fn hide_all_bubbles() {
+    unsafe extern "system" fn each(h: HWND, _: LPARAM) -> BOOL {
+        unsafe {
+            if IsWindowVisible(h).as_bool() && is_island(&class(h)) && is_bubble(h) {
+                let _ = ShowWindowAsync(h, SW_HIDE);
+            }
+        }
+        BOOL(1)
+    }
+    unsafe {
+        let _ = EnumWindows(Some(each), LPARAM(0));
     }
 }
 
@@ -571,9 +590,10 @@ pub fn watch(post: Post<Change>) {
                 Change::Moved
             }
             EVENT_OBJECT_SHOW => {
-                match class(h).as_str() {
+                let cls = class(h);
+                match cls.as_str() {
                     "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" => {}
-                    ISLAND if is_bubble(h) => return tell(Change::Bubble(id(h))),
+                    c if is_island(c) && is_bubble(h) => return tell(Change::Bubble(id(h))),
                     _ => return,
                 }
                 // Explorer may show it as often as we hide it. Whoever hears of it looks again a little later.
