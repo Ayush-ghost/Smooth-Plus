@@ -1,11 +1,11 @@
 <p align="center">
-  <img src="docs/images/banner.jpg" width="100%" alt="Smooth+ — Floating Glass Shell for Windows 11 · v1.0">
+  <img src="docs/images/banner.jpg" width="100%" alt="Smooth+ (Smooth-Plus) — Floating Glass Taskbar & Shell for Windows 11 · v1.0">
 </p>
 
-<h1 align="center">Smooth+</h1>
+<h1 align="center">Smooth+ (Smooth-Plus)</h1>
 
 <p align="center">
-  A sleek floating glass shell for <strong>Windows 11</strong> — featuring dynamic wallpaper-matched edge glow, live blur controls, and a one-click auto-hide taskbar toggle.
+  A sleek floating glass taskbar &amp; shell for <strong>Windows 11</strong> — featuring dynamic wallpaper-matched edge glow, live blur controls, auto-hide toggle, brightness pill slider, and Bluetooth device controls.
 </p>
 
 <p align="center">
@@ -34,11 +34,11 @@
 Built on top of [fursonek/smooth](https://github.com/fursonek/smooth) (GPL-3.0), **Smooth+ v1.0** adds:
 
 - **Full `Smooth+` Rebrand** — Display name, executable metadata (`Smooth+.exe`), Start Menu shortcut, install folder, and uninstall entry updated to `Smooth+`. Keeps `%LOCALAPPDATA%\Smooth` as the data directory so existing settings carry over seamlessly.
-- **Dynamic Edge Glow Fix ([PR #953](https://github.com/fursonek/smooth/pull/953))** — The opening glow light at the bottom screen edge now updates automatically whenever your wallpaper or accent color changes (instead of staying stuck on the default blue).
+- **Dynamic Edge Glow & Wallpaper Color Fix ([PR #953](https://github.com/fursonek/smooth/pull/953))** — The taskbar accent and opening bottom-edge glow automatically update whenever your wallpaper or theme color changes, including delayed `TranscodedWallpaper` writes and wake/unlock events.
 - **Blur Toggle & Live Intensity Slider** (*Settings → Appearance → Glass*) — Turn wallpaper blur **On/Off** and drag the **Blur intensity** slider (`0`–`30 px`) in real time. Turning Blur **On** automatically switches **Background** to **Wallpaper** and sets **Tint** to **0** (truly clear blurred glass; tint range expanded to `0.0`–`0.95`).
 - **Auto-Hide Taskbar Switch** (*Settings → Bar → Position*) — Simple **On / Off** toggle right above *Hide by itself* (On = `Always`, Off = `Never`; stays synced with *When in the way*).
-- **Live Brightness Pill Slider** — Adjusting brightness (via slider or laptop brightness keys) pops up a clean sun + slider pill matching the volume bubble (even when the taskbar is auto-hidden) and automatically hides the native Windows brightness pill while Smooth+ is running (restored automatically when Smooth+ closes).
-- **Connected Bluetooth Device Name & Battery** — The Quick Settings Bluetooth tile and status tooltip now always show connected Bluetooth device name(s) along with their battery percentage (e.g., `Headphones · 80%`) when reported by Windows.
+- **Live Brightness Pill Slider (Sleep/Lid-Close Resilient)** — Adjusting brightness (via slider or laptop brightness keys) pops up a clean sun + slider pill matching the volume bubble and hides the native Windows brightness pill while Smooth+ is running (restored automatically when Smooth+ closes). Automatically recovers brightness polling after sleep, hibernate, or lid close/reopen.
+- **Bluetooth Device Controls & Battery** — The Quick Settings Bluetooth tile and tooltip show connected device name(s) with battery percentage (e.g., `Headphones · 80%`). Click any Bluetooth device row to **connect** or **disconnect** (audio devices via native Windows `KSPROPSETID_BtAudio` + WinRT fallback), click the **trash icon** to unpair/remove it, and disconnected devices clearly show **Not connected**.
 
 ---
 
@@ -80,7 +80,7 @@ Built on top of [fursonek/smooth](https://github.com/fursonek/smooth) (GPL-3.0),
 - **Tighter icon bitmap cache (`500` → `160` + `shrink_to_fit()`)** — releases unused icon memory earlier.
 - **Reduced idle stats polling (`2s` → `3s`)** — ~33% fewer background CPU wakeups on the idle bar (open widget panels stay at `1s`).
 - **Cached downscaled wallpaper sources (`1/10` scale)** — dragging the Blur intensity slider skips re-decoding full wallpaper images from disk, uses ~36% fewer blur pixels, and frees the cache when *Wallpaper* glass is off.
-- **Tight release build** — compiled with fat LTO, `opt-level = "s"`, `codegen-units = 1`, and stripped symbols (`~4.18 MB` standalone executable).
+- **Tight release build** — compiled with fat LTO, `opt-level = "s"`, `codegen-units = 1`, and stripped symbols (`~4.21 MB` standalone executable).
 
 ---
 
