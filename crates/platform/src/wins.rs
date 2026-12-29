@@ -539,6 +539,8 @@ pub enum Change {
 
 /// Report `Change::Moved` as well.
 pub static FOLLOW: AtomicBool = AtomicBool::new(false);
+/// Hide bubble-sized Explorer OSD windows immediately in the hook thread while our pill is showing.
+pub static HIDE_BUBBLE_FAST: AtomicBool = AtomicBool::new(false);
 /// While a window is dragged it moves with every step of the mouse; this often is enough.
 const MOVES: Duration = Duration::from_millis(50);
 
@@ -573,7 +575,13 @@ pub fn watch(post: Post<Change>) {
             EVENT_OBJECT_SHOW => {
                 match class(h).as_str() {
                     "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" => {}
-                    ISLAND if is_bubble(h) => return tell(Change::Bubble(id(h))),
+                    ISLAND if is_bubble(h) => {
+                        let b = id(h);
+                        if HIDE_BUBBLE_FAST.load(Relaxed) {
+                            hide_bubble(b);
+                        }
+                        return tell(Change::Bubble(b));
+                    }
                     _ => return,
                 }
                 // Explorer may show it as often as we hide it. Whoever hears of it looks again a little later.
@@ -583,6 +591,13 @@ pub fn watch(post: Post<Change>) {
                 }
                 SHOWN.set(Some(now));
                 Change::Taskbar
+            }
+            EVENT_OBJECT_UNCLOAKED if class(h) == ISLAND && is_bubble(h) => {
+                let b = id(h);
+                if HIDE_BUBBLE_FAST.load(Relaxed) {
+                    hide_bubble(b);
+                }
+                return tell(Change::Bubble(b));
             }
             _ => Change::List,
         };

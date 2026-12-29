@@ -222,6 +222,7 @@ pub struct App {
     /// What Windows shows the volume in, and whether the pill does it instead.
     pub(crate) bubble: (isize, smooth_core::bubble::Bubble),
     brightness_bubble: smooth_core::bubble::Bubble,
+    bubble_at: Option<Instant>,
     /// The last version of a screenshot that is being drawn on.
     pub sketch: Option<u64>,
     /// What is being dragged into another program.
@@ -327,6 +328,7 @@ impl App {
             shots: Default::default(),
             bubble: Default::default(),
             brightness_bubble: Default::default(),
+            bubble_at: None,
             sketch: None,
             taking: None,
             reveal: false,
@@ -526,6 +528,8 @@ impl App {
         }
         // When does what the pill shows run out?
         let now = Instant::now();
+        let fast_hide = !self.game && !self.run.trial && self.st.brightness_until.is_some_and(|t| t > now);
+        wins::HIDE_BUBBLE_FAST.store(fast_hide, Relaxed);
         let ends = [self.st.volume_until, self.st.brightness_until, self.st.toast.as_ref().map(|t| t.until), self.st.code.as_ref().map(|c| c.until), self.st.shot.map(|s| s.until)];
         if let Some(t) = ends.into_iter().flatten().filter(|t| *t > now).min() {
             self.cancel(Tick::Pill);
@@ -786,6 +790,7 @@ impl App {
             Ev::Resumed => {
                 self.bubble = Default::default();
                 self.brightness_bubble = Default::default();
+                self.bubble_at = None;
                 self.wallpaper();
                 self.wallpaper_again = vec![1500];
                 self.later(Tick::Wallpaper, 800);
@@ -804,6 +809,7 @@ impl App {
                 if on {
                     self.bubble = Default::default();
                     self.brightness_bubble = Default::default();
+                    self.bubble_at = None;
                     self.power();
                     self.refresh_power();
                     self.wallpaper();
@@ -997,8 +1003,11 @@ impl App {
                     st.screens = v;
                     self.dirty |= topic::SOUND;
                     if let Some(level) = changed {
+                        let now = Instant::now();
                         self.brightness_shown(level);
-                        if self.brightness_bubble.volume(Instant::now()) && !self.game && !self.run.trial {
+                        let matched = self.brightness_bubble.volume(now);
+                        let recent_bubble = self.bubble_at.is_some_and(|t| now.saturating_duration_since(t) <= Duration::from_millis(1500));
+                        if (matched || recent_bubble) && !self.game && !self.run.trial {
                             wins::hide_bubble(self.bubble.0);
                         }
                     }
@@ -1027,15 +1036,19 @@ impl App {
             Msg::Windows(wins::Change::Bubble(h)) => {
                 let now = Instant::now();
                 self.bubble.0 = h;
-                if self.bubble.1.window(now) {
+                self.bubble_at = Some(now);
+                let vol_handled = self.bubble.1.window(now);
+                if vol_handled {
                     self.instead_of_bubble();
                 }
+                let showing_bri = self.st.brightness_until.is_some_and(|t| t > now);
                 if self.brightness_bubble.window(now) && !self.game && !self.run.trial {
                     wins::hide_bubble(self.bubble.0);
                     self.brightness_shown(self.st.brightness_level);
-                } else {
-                    let _ = self.to.light.send(power::Cmd::CheckPanel);
+                } else if showing_bri && !vol_handled && !self.game && !self.run.trial {
+                    wins::hide_bubble(self.bubble.0);
                 }
+                let _ = self.to.light.send(power::Cmd::CheckPanel);
             }
             Msg::Windows(wins::Change::Taskbar) => {
                 if !self.run.trial {
@@ -2259,6 +2272,7 @@ impl App {
         self.quit = true;
     }
     fn leave(&mut self) {
+        wins::HIDE_BUBBLE_FAST.store(false, Relaxed);
         self.screen_time();
         self.save();
         audio::stop_listening();

@@ -366,9 +366,18 @@ pub fn brightness(post: Post<Vec<Screen>>) -> Sender<Cmd> {
         let own = |all: &[crate::util::Monitor]| own_panel(all, built_in_names().as_deref());
         let mut panel_id: Option<isize> = None;
         let mut retry_at: Option<std::time::Instant> = None;
+        // Short burst of fast checks right after Explorer shows an OSD bubble, so hardware drivers
+        // that update \\.\LCD 50-400 ms after the hotkey are caught immediately.
+        let mut burst: u8 = 0;
         loop {
             let (mut look, mut check_panel, mut set) = (false, false, vec![]);
-            let wait = if retry_at.is_some() { std::time::Duration::from_secs(2) } else { std::time::Duration::from_millis(400) };
+            let wait = if burst > 0 {
+                std::time::Duration::from_millis(60)
+            } else if retry_at.is_some() {
+                std::time::Duration::from_secs(2)
+            } else {
+                std::time::Duration::from_millis(400)
+            };
             let first = match rx.recv_timeout(wait) {
                 Ok(c) => Some(c),
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => None,
@@ -382,7 +391,10 @@ pub fn brightness(post: Post<Vec<Screen>>) -> Sender<Cmd> {
                             look = true;
                             retry_at = None;
                         }
-                        Cmd::CheckPanel => check_panel = true,
+                        Cmd::CheckPanel => {
+                            check_panel = true;
+                            burst = 10;
+                        }
                         Cmd::Set(m, v) => {
                             set.retain(|s: &(isize, f32)| s.0 != m);
                             set.push((m, v.clamp(0.0, 1.0)));
@@ -391,6 +403,7 @@ pub fn brightness(post: Post<Vec<Screen>>) -> Sender<Cmd> {
                 }
             } else {
                 check_panel = true;
+                burst = burst.saturating_sub(1);
             }
             if check_panel && retry_at.is_none_or(|t| std::time::Instant::now() >= t) {
                 // Lightweight check for laptop brightness keys; skips slow DDC/CI external monitors.
@@ -408,6 +421,7 @@ pub fn brightness(post: Post<Vec<Screen>>) -> Sender<Cmd> {
                             if let Some(s) = screens.iter_mut().find(|s| s.monitor == id) {
                                 if (s.level - now).abs() > 0.005 {
                                     s.level = now;
+                                    burst = 0;
                                     post(screens.clone());
                                 }
                             } else {

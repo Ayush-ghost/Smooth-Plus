@@ -1,0 +1,24 @@
+# Smooth+ — Bug Fixes & Updates
+
+A short log of bugs and issues fixed in **Smooth+** (maintained by **Ayush Sharma**).
+
+## Fixed Issues
+
+### Brightness Pill & Sleep Recovery
+- **Old Windows brightness pill overlapping Smooth+'s pill:** Added a 60 ms burst poll after OSD events, a 1500 ms matching window (for drivers that lag past 400 ms), `EVENT_OBJECT_UNCLOAKED` detection, and instant hook-thread hiding (`HIDE_BUBBLE_FAST`) to eliminate the ~2 ms flash on press-and-hold.
+- **Brightness pill breaking after laptop lid close / sleep:** Replaced the permanent polling-disable latch with a 2-second retry timer, reset bubble state on wake/unlock (`Ev::Resumed`, `Ev::Visible`), and handled `PBT_APMRESUMESUSPEND`.
+
+### Wallpaper & Visual Fixes
+- **Taskbar & edge glow not updating after wallpaper change:** Added a start/middle/end content hash to the wallpaper cache, handled `ImmersiveColorSet` theme broadcasts, and added delayed follow-up refresh ticks (`450 ms` / `800 ms` + `1500 ms`).
+- **Dynamic edge glow stuck on default blue:** Applied upstream [PR #953](https://github.com/fursonek/smooth/pull/953) so the bottom-edge opening glow matches the active wallpaper/accent color.
+- **White cloud / fog icon in Weather tab & bar:** Replaced the white `☁️` / `🌫️` icons with a solid filled sky-blue cloud (`#3BA6FF`).
+- **Live glass rendering solid black on some GPUs:** Defaulted *Blur* On to switch background to *Wallpaper* with `tint = 0.0` (range `0.0`–`0.95`).
+
+### Bluetooth Controls
+- **Devices not clickable & no delete option:** Enabled click-to-connect / disconnect (`KSPROPSETID_BtAudio` + WinRT fallback), added a trash icon to unpair/remove devices, and showed connected device names with battery percentage.
+- **Confusing "Paired" status text:** Changed disconnected Bluetooth device status label from **Paired** to **Not connected**.
+
+### Branding, Performance & Packaging
+- **Version & branding:** Rebranded app metadata and installer paths to **Smooth+** and updated *About* version from `0.6.0` to `1.0.0`.
+- **Try mode:** Added standalone `Smooth+ Try.exe` (auto-runs in safe `--try` mode whenever filename contains `try`).
+- **Low-end PC optimizations:** Halved icon-loader threads (`4 → 2`), capped icon cache (`500 → 160`), and slowed idle bar stats polling (`2s → 3s`).

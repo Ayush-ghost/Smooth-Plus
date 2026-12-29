@@ -202,6 +202,23 @@ pub fn sky_glyph(s: Sky, day: bool) -> &'static str {
         Sky::Storm => "⛈️",
     }
 }
+pub fn is_cloud(s: Sky, day: bool) -> bool {
+    matches!(s, Sky::Cloudy | Sky::Fog) || (s == Sky::Partly && !day)
+}
+pub fn cloud_blue() -> Color {
+    smooth_core::color::rgb(0x3BA6FF)
+}
+/// Draws a solid, filled cloud icon (rounded puffs + flat pill base) so the inside is blue too.
+pub fn draw_cloud(p: &smooth_compose::Painter, r: Rect, size: f32, col: Color) {
+    let cx = r.cx();
+    let cy = r.cy() + size * 0.08;
+    let base_h = size * 0.28;
+    let w = size * 0.88;
+    p.circle(cx - size * 0.24, cy - size * 0.02, size * 0.20, col);
+    p.circle(cx - size * 0.02, cy - size * 0.13, size * 0.25, col);
+    p.circle(cx + size * 0.24, cy - size * 0.02, size * 0.20, col);
+    p.fill(rect(cx - w * 0.5, cy - size * 0.02, w, base_h), base_h * 0.5, col);
+}
 pub fn degrees(st: &State, t: f32) -> String {
     let t = if st.cfg.weather.units == smooth_core::config::Units::Fahrenheit { t * 1.8 + 32.0 } else { t };
     format!("{}°", t.round() as i32)
@@ -285,7 +302,11 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             };
             if let Some(w) = &st.weather {
                 chunk(f, tr("Weather"), degrees(st, w.temp), Act::Toggle(What::Weather), &mut |f| {
-                    f.text(sky_glyph(w.sky, w.day), 14.0, 400, c.text);
+                    if is_cloud(w.sky, w.day) {
+                        f.add(18.0, |ui, r| draw_cloud(ui.p, r, 16.0, cloud_blue()));
+                    } else {
+                        f.text(sky_glyph(w.sky, w.day), 14.0, 400, c.text);
+                    }
                     f.gap(5.0);
                     f.text(&degrees(st, w.temp), 13.0, 600, c.text);
                 });
