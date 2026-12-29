@@ -365,10 +365,11 @@ pub fn brightness(post: Post<Vec<Screen>>) -> Sender<Cmd> {
         let mut screens: Vec<Screen> = vec![];
         let own = |all: &[crate::util::Monitor]| own_panel(all, built_in_names().as_deref());
         let mut panel_id: Option<isize> = None;
-        let mut has_panel = true;
+        let mut retry_at: Option<std::time::Instant> = None;
         loop {
             let (mut look, mut check_panel, mut set) = (false, false, vec![]);
-            let first = match rx.recv_timeout(std::time::Duration::from_millis(400)) {
+            let wait = if retry_at.is_some() { std::time::Duration::from_secs(2) } else { std::time::Duration::from_millis(400) };
+            let first = match rx.recv_timeout(wait) {
                 Ok(c) => Some(c),
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => None,
                 Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
@@ -377,7 +378,10 @@ pub fn brightness(post: Post<Vec<Screen>>) -> Sender<Cmd> {
                 // A dragged slider sends many values; only the last one for each screen matters.
                 for c in std::iter::once(first).chain(rx.try_iter()) {
                     match c {
-                        Cmd::Refresh => look = true,
+                        Cmd::Refresh => {
+                            look = true;
+                            retry_at = None;
+                        }
                         Cmd::CheckPanel => check_panel = true,
                         Cmd::Set(m, v) => {
                             set.retain(|s: &(isize, f32)| s.0 != m);
@@ -388,17 +392,19 @@ pub fn brightness(post: Post<Vec<Screen>>) -> Sender<Cmd> {
             } else {
                 check_panel = true;
             }
-            if check_panel && has_panel {
+            if check_panel && retry_at.is_none_or(|t| std::time::Instant::now() >= t) {
                 // Lightweight check for laptop brightness keys; skips slow DDC/CI external monitors.
+                // Never permanently disable polling after a transient lid-close/sleep error.
                 if panel_id.is_none() {
                     panel_id = own(&crate::util::monitors());
                     if panel_id.is_none() {
-                        has_panel = false;
+                        retry_at = Some(std::time::Instant::now() + std::time::Duration::from_secs(2));
                     }
                 }
                 if let Some(id) = panel_id {
                     match panel(None) {
                         Some(now) => {
+                            retry_at = None;
                             if let Some(s) = screens.iter_mut().find(|s| s.monitor == id) {
                                 if (s.level - now).abs() > 0.005 {
                                     s.level = now;
@@ -408,7 +414,10 @@ pub fn brightness(post: Post<Vec<Screen>>) -> Sender<Cmd> {
                                 look = true;
                             }
                         }
-                        None => has_panel = false,
+                        None => {
+                            panel_id = None;
+                            retry_at = Some(std::time::Instant::now() + std::time::Duration::from_secs(2));
+                        }
                     }
                 }
             }
@@ -424,7 +433,7 @@ pub fn brightness(post: Post<Vec<Screen>>) -> Sender<Cmd> {
                 let all = crate::util::monitors();
                 let mine = own(&all);
                 panel_id = mine;
-                has_panel = mine.is_some();
+                retry_at = if mine.is_some() { None } else { Some(std::time::Instant::now() + std::time::Duration::from_secs(2)) };
                 screens = all.iter().filter_map(|m| level(m.id, mine, None).map(|level| Screen { monitor: m.id, level })).collect();
                 post(screens.clone());
             }

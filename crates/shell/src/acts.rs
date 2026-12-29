@@ -284,6 +284,22 @@ impl App {
                 let _ = self.to.net.send(net::Cmd::BluetoothPower(on));
                 self.dirty |= topic::NET;
             }
+            Act::BluetoothConnect(ids, name) => {
+                self.st.net.bt_failed = None;
+                let _ = self.to.net.send(net::Cmd::BluetoothConnect(ids, name));
+                self.dirty |= topic::NET;
+            }
+            Act::BluetoothDisconnect(ids, name) => {
+                self.st.net.bt_failed = None;
+                let _ = self.to.net.send(net::Cmd::BluetoothDisconnect(ids, name));
+                self.dirty |= topic::NET;
+            }
+            Act::BluetoothRemove(ids) => {
+                self.st.net.bt_failed = None;
+                self.st.net.devices.retain(|d| d.ids != ids);
+                let _ = self.to.net.send(net::Cmd::BluetoothRemove(ids));
+                self.dirty |= topic::NET;
+            }
             Act::Connect(ssid, ask) => {
                 if ask {
                     self.st.drafts.insert(Field::WifiPassword, TextBox::default());
@@ -341,9 +357,13 @@ impl App {
             }
             Act::TrayMenu(i) => self.tray_icon(i, at, tray::Click::Right),
 
-            Act::Wallpaper(p) => util::thread("set wallpaper", move || {
-                wallpaper::set(&p);
-            }),
+            Act::Wallpaper(p) => {
+                self.wallpaper_again = vec![1500];
+                self.later(Tick::Wallpaper, 450);
+                util::thread("set wallpaper", move || {
+                    wallpaper::set(&p);
+                });
+            }
             Act::ScreenDay(d) => {
                 self.st.screen_day = d.clamp(-59, 0);
                 self.dirty |= topic::VIEW | topic::SCREEN;

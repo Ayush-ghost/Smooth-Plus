@@ -511,19 +511,34 @@ fn codex(root: PathBuf, since: Option<i64>) -> Option<Plan> {
 }
 
 /// Cached downscaled wallpaper source so blur slider drags skip re-decoding the full image.
-type WallKey = (String, u64, Option<std::time::SystemTime>);
+type WallKey = (String, u64, Option<std::time::SystemTime>, u64);
 struct WallCache {
     main: Option<(WallKey, Pixels, Option<Color>)>,
     screens: Vec<(isize, i32, i32, WallKey, Pixels)>,
 }
+fn head_hash(path: &str) -> u64 {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut f) = std::fs::File::open(path) else { return 0 };
+    let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    let mut buf = [0u8; 512];
+    for pos in [0, len / 2, len.saturating_sub(buf.len() as u64)] {
+        if f.seek(SeekFrom::Start(pos)).is_ok() {
+            let n = f.read(&mut buf).unwrap_or(0);
+            h = buf[..n].iter().fold(h, |acc, b| (acc ^ *b as u64).wrapping_mul(0x100_0000_01b3));
+        }
+    }
+    h
+}
 fn wall_key(p: &os::wallpaper::Picture) -> WallKey {
     match p {
-        os::wallpaper::Picture::Colour(r, g, b) => (format!("rgb:{r},{g},{b}"), 0, None),
+        os::wallpaper::Picture::Colour(r, g, b) => (format!("rgb:{r},{g},{b}"), 0, None, 0),
         os::wallpaper::Picture::File(f) => {
             let meta = std::fs::metadata(f).ok();
             let len = meta.as_ref().map_or(0, |m| m.len());
             let mtime = meta.and_then(|m| m.modified().ok());
-            (f.clone(), len, mtime)
+            // Include a tiny header hash so in-place TranscodedWallpaper updates never hit stale cache.
+            (f.clone(), len, mtime, head_hash(f))
         }
     }
 }

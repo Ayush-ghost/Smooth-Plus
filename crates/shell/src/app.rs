@@ -42,6 +42,7 @@ pub enum Tick {
     /// Something the pill shows has run out.
     Pill,
     Windows,
+    Wallpaper,
     /// Is anything covering a screen?
     Look,
     Cover,
@@ -230,6 +231,7 @@ pub struct App {
     apps_at: Option<Instant>,
     /// How long to wait before each further look at them, the next one last.
     apps_again: Vec<u64>,
+    pub(crate) wallpaper_again: Vec<u64>,
     /// About updates, from one run to the next.
     memory: Memory,
     /// The pins the order of the apps was made for.
@@ -330,6 +332,7 @@ impl App {
             reveal: false,
             apps_at: None,
             apps_again: vec![],
+            wallpaper_again: vec![],
             memory: store::load(&crate::update::memory_file()),
             pins_were: vec![],
             quit: false,
@@ -700,6 +703,12 @@ impl App {
             Tick::Clean => crate::update::clean(),
             Tick::Save => self.save(),
             Tick::Restyle => self.restyle(),
+            Tick::Wallpaper => {
+                self.wallpaper();
+                if let Some(ms) = self.wallpaper_again.pop() {
+                    self.later(Tick::Wallpaper, ms);
+                }
+            }
             Tick::Display => self.rebuild(),
             Tick::Trim => {
                 if self.shown.panel.is_none() {
@@ -758,9 +767,11 @@ impl App {
                 }
             }
             Ev::Settings(what) => {
-                // SPI_SETDESKWALLPAPER
+                // SPI_SETDESKWALLPAPER (or ImmersiveColorSet)
                 if what == 0x14 {
                     self.wallpaper();
+                    self.wallpaper_again = vec![1500];
+                    self.later(Tick::Wallpaper, 450);
                 }
                 let look = util::system_look();
                 if look != self.st.look {
@@ -773,6 +784,11 @@ impl App {
             }
             Ev::Display => self.after(Tick::Display, 400),
             Ev::Resumed => {
+                self.bubble = Default::default();
+                self.brightness_bubble = Default::default();
+                self.wallpaper();
+                self.wallpaper_again = vec![1500];
+                self.later(Tick::Wallpaper, 800);
                 self.after(Tick::Display, 800);
                 self.after(Tick::Minute, 0);
                 for t in [Tick::Weather, Tick::Calendars, Tick::Github] {
@@ -785,6 +801,15 @@ impl App {
             Ev::Visible(on) => {
                 self.screen_time();
                 self.visible = on;
+                if on {
+                    self.bubble = Default::default();
+                    self.brightness_bubble = Default::default();
+                    self.power();
+                    self.refresh_power();
+                    self.wallpaper();
+                    self.wallpaper_again = vec![1500];
+                    self.later(Tick::Wallpaper, 800);
+                }
                 self.dirty |= topic::CLOCK;
             }
             Ev::Power => {

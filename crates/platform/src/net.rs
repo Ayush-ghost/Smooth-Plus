@@ -24,6 +24,8 @@ pub struct Wifi {
 }
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Bluetooth {
+    /// WinRT device IDs (classic and/or LE) for connecting and unpairing.
+    pub ids: Vec<String>,
     pub name: String,
     pub connected: bool,
     pub battery: Option<u8>,
@@ -54,6 +56,8 @@ pub struct Net {
     pub blocked: bool,
     /// The network that could not be joined last time.
     pub failed: Option<String>,
+    /// The Bluetooth device that could not be connected last time.
+    pub bt_failed: Option<String>,
     pub devices: Vec<Bluetooth>,
 }
 #[derive(Clone, Debug)]
@@ -66,6 +70,9 @@ pub enum Cmd {
     Devices,
     WifiPower(bool),
     BluetoothPower(bool),
+    BluetoothConnect(Vec<String>, String),
+    BluetoothDisconnect(Vec<String>, String),
+    BluetoothRemove(Vec<String>),
     Connect(String, Option<String>),
     /// See whether joining this network has worked; so many looks are left, and whether to forget on failure.
     Check(String, u8, bool),
@@ -303,14 +310,22 @@ fn paired() -> Vec<Bluetooth> {
             .into_iter()
             .filter_map(|d| {
                 let on = d.Properties().ok()?.Lookup(CONNECTED).ok().and_then(|v| v.cast::<windows::Foundation::IReference<bool>>().ok()?.Value().ok()).unwrap_or(false);
-                Some(Bluetooth { name: d.Name().ok()?.to_string(), connected: on, battery: None })
+                let id = d.Id().ok()?.to_string();
+                Some(Bluetooth { ids: vec![id], name: d.Name().ok()?.to_string(), connected: on, battery: None })
             })
             .collect())
     };
     let mut out = ask(BluetoothDevice::GetDeviceSelectorFromPairingState(true)).unwrap_or_default();
     for d in ask(BluetoothLEDevice::GetDeviceSelectorFromPairingState(true)).unwrap_or_default() {
         match out.iter_mut().find(|o| o.name == d.name) {
-            Some(o) => o.connected |= d.connected,
+            Some(o) => {
+                o.connected |= d.connected;
+                for id in d.ids {
+                    if !o.ids.contains(&id) {
+                        o.ids.push(id);
+                    }
+                }
+            }
             None => out.push(d),
         }
     }
@@ -337,6 +352,106 @@ fn paired() -> Vec<Bluetooth> {
     out.retain(|d| !d.name.is_empty());
     out.sort_by_key(|d| (!d.connected, d.name.to_lowercase()));
     out
+}
+
+/// Ask Windows' Bluetooth audio driver to connect (`true`) or disconnect (`false`) matching endpoints.
+fn bt_audio(name: &str, connect: bool) -> bool {
+    use windows::Win32::Devices::Properties::DEVPKEY_Device_FriendlyName;
+    use windows::Win32::Media::Audio::*;
+    use windows::Win32::Media::KernelStreaming::*;
+    use windows::Win32::System::Com::*;
+
+    // KSPROPSETID_BtAudio: {7FA06C40-B8F6-4C7E-8556-E8C33A12E54D}
+    const BT_AUDIO: GUID = GUID::from_u128(0x7fa06c40_b8f6_4c7e_8556_e8c33a12e54d);
+    const ONESHOT_RECONNECT: u32 = 0;
+    const ONESHOT_DISCONNECT: u32 = 1;
+    const KSPROPERTY_TYPE_GET: u32 = 1;
+
+    let needle = name.trim().to_lowercase();
+    if needle.is_empty() {
+        return false;
+    }
+    let mut triggered = false;
+    unsafe {
+        let Ok(en) = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) else {
+            return false;
+        };
+        let mask = DEVICE_STATE(DEVICE_STATE_ACTIVE.0 | DEVICE_STATE_UNPLUGGED.0 | DEVICE_STATE_DISABLED.0 | DEVICE_STATE_NOTPRESENT.0);
+        let Ok(list) = en.EnumAudioEndpoints(eRender, mask) else {
+            return false;
+        };
+        let key = windows::Win32::Foundation::PROPERTYKEY { fmtid: DEVPKEY_Device_FriendlyName.fmtid, pid: DEVPKEY_Device_FriendlyName.pid };
+        let count = list.GetCount().unwrap_or(0);
+        for i in 0..count {
+            let Ok(dev) = list.Item(i) else { continue };
+            let id_str = dev.GetId().map(crate::util::take).unwrap_or_default();
+            let Ok(store) = dev.OpenPropertyStore(STGM_READ) else { continue };
+            let friendly = store.GetValue(&key).ok().and_then(|v| {
+                let s = v.to_string();
+                (!s.is_empty()).then_some(s)
+            });
+            let Some(friendly) = friendly else { continue };
+            if !friendly.to_lowercase().contains(&needle) {
+                continue;
+            }
+            let Ok(topo) = dev.Activate::<IDeviceTopology>(CLSCTX_ALL, None) else { continue };
+            let conns = topo.GetConnectorCount().unwrap_or(0);
+            for c in 0..conns {
+                let Ok(conn) = topo.GetConnector(c) else { continue };
+                let Ok(other) = conn.GetConnectedTo() else { continue };
+                let Ok(part) = other.cast::<IPart>() else { continue };
+                let Ok(other_topo) = part.GetTopologyObject() else { continue };
+                let Ok(adapter_pwstr) = other_topo.GetDeviceId() else { continue };
+                let adapter_id = crate::util::take(adapter_pwstr);
+                let adapter_low = adapter_id.to_lowercase();
+                if !adapter_low.contains("bth") && !id_str.to_lowercase().contains("bth") {
+                    continue;
+                }
+                let Ok(adapter) = en.GetDevice(&HSTRING::from(adapter_id)) else { continue };
+                let Ok(ctrl) = adapter.Activate::<IKsControl>(CLSCTX_ALL, None) else { continue };
+                let prop = KSIDENTIFIER {
+                    Anonymous: KSIDENTIFIER_0 { Anonymous: KSIDENTIFIER_0_0 { Set: BT_AUDIO, Id: if connect { ONESHOT_RECONNECT } else { ONESHOT_DISCONNECT }, Flags: KSPROPERTY_TYPE_GET } },
+                };
+                let mut returned = 0u32;
+                if ctrl.KsProperty(&prop, size_of::<KSIDENTIFIER>() as u32, std::ptr::null_mut(), 0, &mut returned).is_ok() {
+                    triggered = true;
+                }
+            }
+        }
+    }
+    triggered
+}
+
+fn bt_unpair(ids: &[String]) -> bool {
+    let mut ok = false;
+    for id in ids {
+        if let Ok(info) = DeviceInformation::CreateFromIdAsync(&HSTRING::from(id)).and_then(|a| a.join()) {
+            if let Ok(pairing) = info.Pairing() {
+                if pairing.IsPaired().unwrap_or(false) {
+                    if let Ok(res) = pairing.UnpairAsync().and_then(|a| a.join()) {
+                        ok |= res.Status().is_ok_and(|s| s == DeviceUnpairingResultStatus::Unpaired);
+                    }
+                }
+            }
+        }
+    }
+    ok
+}
+
+fn bt_connect(ids: &[String], name: &str) -> bool {
+    if bt_audio(name, true) {
+        return true;
+    }
+    // Non-audio fallback: ask Windows to open the paired Bluetooth/LE device handle.
+    let mut ok = false;
+    for id in ids {
+        if let Ok(d) = BluetoothDevice::FromIdAsync(&HSTRING::from(id)).and_then(|a| a.join()) {
+            ok |= d.ConnectionStatus().is_ok();
+        } else if let Ok(d) = BluetoothLEDevice::FromIdAsync(&HSTRING::from(id)).and_then(|a| a.join()) {
+            ok |= d.ConnectionStatus().is_ok();
+        }
+    }
+    ok
 }
 
 pub fn start(post: Post<Net>) -> Sender<Cmd> {
@@ -374,7 +489,30 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
                     }
                 }
                 Cmd::WifiPower(on) => power(RadioKind::WiFi, on),
-                Cmd::BluetoothPower(on) => power(RadioKind::Bluetooth, on),
+                Cmd::BluetoothPower(on) => {
+                    net.bt_failed = None;
+                    power(RadioKind::Bluetooth, on);
+                }
+                Cmd::BluetoothConnect(ids, name) => {
+                    net.bt_failed = None;
+                    if !bt_connect(&ids, &name) {
+                        net.bt_failed = Some(name);
+                    }
+                    later(&own, 1500, Cmd::Devices);
+                    later(&own, 3500, Cmd::Devices);
+                }
+                Cmd::BluetoothDisconnect(_ids, name) => {
+                    net.bt_failed = None;
+                    bt_audio(&name, false);
+                    later(&own, 1200, Cmd::Devices);
+                    later(&own, 3000, Cmd::Devices);
+                }
+                Cmd::BluetoothRemove(ids) => {
+                    net.bt_failed = None;
+                    bt_unpair(&ids);
+                    net.devices = paired();
+                    later(&own, 1200, Cmd::Devices);
+                }
                 Cmd::Connect(ssid, pw) => {
                     net.failed = None;
                     match Wlan::open().and_then(|w| w.connect(&ssid, pw.as_deref())) {
