@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/banner.jpg" width="100%" alt="Smooth+ (Smooth-Plus) — Floating Glass Taskbar & Shell for Windows 10 & 11 · v2.0">
+  <img src="docs/images/banner-v2.jpg" width="100%" alt="Smooth+ (Smooth-Plus) — Floating Glass Taskbar & Shell for Windows 10 & 11 · v2.0">
 </p>
 
 <h1 align="center">Smooth+ (Smooth-Plus)</h1>
