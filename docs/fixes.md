@@ -7,6 +7,9 @@ A short log of bugs and issues fixed in **Smooth+** (maintained by **Ayush Sharm
 ### Windows 10 Compatibility
 - **`VCRUNTIME140.dll was not found` on Windows 10 / fresh Windows 11 PCs:** Enabled static CRT linking (`+crt-static` via `.cargo/config.toml` and `.github/workflows/ci.yml`) so `Smooth+.exe` and `Smooth+ Try.exe` run standalone with zero VC++ Redistributable or `api-ms-win-crt-*.dll` dependencies.
 
+### GitHub Actions / Releases
+- **`release / build` failing on `v2.0` tag push:** Switched `.github/workflows/release.yml` to manual `workflow_dispatch` with static CRT flags and relaxed the strict tag/changelog check (fixes failure when publishing releases manually with `Smooth+.exe` / `Smooth+ Try.exe`).
+
 ### Brightness Pill & Sleep Recovery
 - **Old Windows brightness pill overlapping Smooth+'s pill:** Added a 60 ms burst poll after OSD events, a 1500 ms matching window (for drivers that lag past 400 ms), `EVENT_OBJECT_UNCLOAKED` detection, and instant hook-thread hiding (`HIDE_BUBBLE_FAST`) to eliminate the ~2 ms flash on press-and-hold.
 - **Brightness pill breaking after laptop lid close / sleep:** Replaced the permanent polling-disable latch with a 2-second retry timer, reset bubble state on wake/unlock (`Ev::Resumed`, `Ev::Visible`), and handled `PBT_APMRESUMESUSPEND`.

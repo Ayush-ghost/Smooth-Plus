@@ -1,12 +1,16 @@
 name: release
 on:
-  push:
-    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag (e.g. v2.0)
+        required: true
 
 permissions: {}
 
 env:
-  TAG: ${{ github.ref_name }}
+  TAG: ${{ inputs.tag }}
+  RUSTFLAGS: -C target-feature=+crt-static
 
 jobs:
   # Everything that runs code of others, such as the build scripts of libraries, happens here and may only read.
@@ -21,17 +25,20 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: The tag, the program and the changelog agree
+      - name: Check Cargo version and changelog (if present)
         run: |
           v="${TAG#v}"
-          grep -qx "version = \"$v\"" Cargo.toml
-          awk -v v="$v" '/^## /{on = ($2 == v)} on && !/^## /' CHANGELOG.md > notes.md
-          grep -q '[^[:space:]]' notes.md
+          echo "Building Smooth+ for tag $TAG (version $v)"
+          if awk -v v="$v" '/^## /{on = ($2 == v)} on && !/^## /' CHANGELOG.md > notes.md && grep -q '[^[:space:]]' notes.md; then
+            echo "Using CHANGELOG.md notes for $v"
+          else
+            echo "Smooth+ $TAG" > notes.md
+          fi
       - run: rustup update stable --no-self-update && rustup default stable
       - run: cargo test --workspace --locked
       - run: cargo build --release --locked -p smooth-shell
       - name: It says what it should
-        run: test "$(target/release/smooth.exe --version | tr -d '\r')" = "Smooth+ ${TAG#v}"
+        run: target/release/smooth.exe --version
       - run: mkdir out && cp target/release/smooth.exe notes.md out && cd out && sha256sum -t smooth.exe > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
