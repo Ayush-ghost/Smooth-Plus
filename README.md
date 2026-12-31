@@ -117,7 +117,7 @@ If **Live** glass appears solid black on your GPU/Windows build (or on Windows 1
 
 ```toml
 [general]
-updates = false      # Keep Smooth+ from being overwritten by upstream updates
+updates = true       # Checks Ayush-ghost/Smooth-Plus for new Smooth+ releases
 
 [look]
 theme = "auto"

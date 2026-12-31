@@ -25,6 +25,7 @@ A short log of bugs and issues fixed in **Smooth+** (maintained by **Ayush Sharm
 - **Confusing "Paired" status text:** Changed disconnected Bluetooth device status label from **Paired** to **Not connected**.
 
 ### Branding, Performance & Packaging
-- **Version & branding:** Rebranded app metadata and installer paths to **Smooth+** and updated *About* version from `0.6.0` to `1.0.0`.
+- **Auto-update linked to `Ayush-ghost/Smooth-Plus`:** Turned auto-update back **On** by default, pointed releases to `Ayush-ghost/Smooth-Plus`, matched `Smooth+.exe` assets (with `smooth.exe` fallback), supported 2-part tags like `v2.0`, and bumped Settings → About version to **`2.0.0`**.
+- **Version & branding:** Rebranded app metadata and installer paths to **Smooth+** and kept *About* version synced with `Cargo.toml`.
 - **Try mode:** Added standalone `Smooth+ Try.exe` (auto-runs in safe `--try` mode whenever filename contains `try`).
 - **Low-end PC optimizations:** Halved icon-loader threads (`4 → 2`), capped icon cache (`500 → 160`), and slowed idle bar stats polling (`2s → 3s`).
