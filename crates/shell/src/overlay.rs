@@ -144,8 +144,12 @@ pub struct Overlay {
     touch: Touch,
     style: GlassStyle,
     live_style: Option<GlassStyle>,
+    /// Frosted blurred live Liquid Glass for large text surfaces (Start, Settings, Quick, menus).
+    live_panel_style: Option<GlassStyle>,
     /// `(layer, x, y, w, h, hash)` of the live captured region behind the bar and open panels.
     live_strip: Option<(Layer, i32, i32, i32, i32, u64)>,
+    /// `(layer, x, y, w, h)` of the downscaled blurred capture for open panels/menus.
+    live_panel_layer: Option<(Layer, i32, i32, i32, i32)>,
     capture_excluded: bool,
     wall: Option<Layer>,
     lens: Lens,
@@ -214,9 +218,11 @@ impl Overlay {
             bars,
             panels,
             touch,
-            style: GlassStyle::new(gfx, Backdrop::Solid, scale, Self::shadow(st), 0.0)?,
+            style: GlassStyle::new(gfx, Backdrop::Solid, scale, Self::shadow(st), 0.0, Color::BLACK.alpha(0.0))?,
             live_style: None,
+            live_panel_style: None,
             live_strip: None,
+            live_panel_layer: None,
             capture_excluded: false,
             wall: None,
             lens: Lens::new(gfx)?,
@@ -267,8 +273,31 @@ impl Overlay {
         self.point(sx - self.m.x, sy - self.m.y)
     }
 
+    /// Style used by compact bar islands (clear live Liquid Glass when enabled).
+    fn island_style(&self) -> &GlassStyle {
+        self.live_style.as_ref().unwrap_or(&self.style)
+    }
+
+    /// Style used by large text surfaces (frosted blurred live Liquid Glass when enabled).
+    fn panel_style(&self) -> &GlassStyle {
+        self.live_panel_style.as_ref().or(self.live_style.as_ref()).unwrap_or(&self.style)
+    }
+
+    fn bar_style(&self, what: &What) -> &GlassStyle {
+        if matches!(what, What::Island(_)) {
+            self.island_style()
+        } else {
+            self.panel_style()
+        }
+    }
+
+    fn has_open_panel(&self) -> bool {
+        self.pop.is_some() || self.sheet.is_some() || self.menu.is_some() || self.tip.is_some() || self.cargo.is_some() || self.bar.iter().any(|(_, s)| !matches!(s.what, What::Island(_)))
+    }
+
     /// Glass made of a blurred picture of the wallpaper; `None` for live blur or a plain colour.
     pub fn restyle(&mut self, st: &State, motion: Motion, solid: bool, wall: Option<&Rc<Bitmap>>) -> Result<()> {
+        let mut wall_scrim = Color::BLACK.alpha(0.0);
         let backdrop = match wall {
             _ if solid => Backdrop::Solid,
             Some(b) => {
@@ -277,11 +306,15 @@ impl Overlay {
                 l.stretch()?;
                 let brush = l.brush().cast()?;
                 self.wall = Some(l);
+                let sy = if st.cfg.bar.edge == Edge::Top { 0 } else { (b.h as i32 * 82) / 100 };
+                let sh = (b.h as i32 - sy).max(1);
+                let lum = rect_lum(&b.bgra, b.w as i32, b.h as i32, 0, sy, b.w as i32, sh);
+                wall_scrim = scrim_for(st.pal.dark, lum, st.cfg.look.liquid_on);
                 Backdrop::Wallpaper(brush)
             }
             None => Backdrop::Live,
         };
-        self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, Self::shadow(st), st.cfg.look.liquid_strength())?;
+        self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, Self::shadow(st), st.cfg.look.liquid_strength(), wall_scrim)?;
         if !st.cfg.look.liquid_on || solid {
             if self.capture_excluded {
                 let _ = smooth_platform::wins::exclude_from_capture(self.show, false);
@@ -289,17 +322,38 @@ impl Overlay {
             }
             self.live_strip = None;
             self.live_style = None;
-        } else if let Some((_, sx, sy, sw, sh, _)) = &self.live_strip {
-            if let Ok(brush) = self.live_strip.as_ref().unwrap().0.brush().cast() {
-                if let Ok(ns) = GlassStyle::new(&self.gfx, Backdrop::Strip(brush, *sx as f32, *sy as f32, *sw as f32, *sh as f32), self.scale, Self::shadow(st), st.cfg.look.liquid_strength()) {
-                    self.live_style = Some(ns);
+            self.live_panel_layer = None;
+            self.live_panel_style = None;
+        } else {
+            if let Some((layer, sx, sy, sw, sh, _)) = &self.live_strip {
+                if let Ok(brush) = layer.brush().cast() {
+                    let old_scrim = self.live_style.as_ref().map_or(wall_scrim, |s| s.scrim);
+                    if let Ok(ns) =
+                        GlassStyle::new(&self.gfx, Backdrop::Strip(brush, *sx as f32, *sy as f32, *sw as f32, *sh as f32), self.scale, Self::shadow(st), st.cfg.look.liquid_strength(), old_scrim)
+                    {
+                        self.live_style = Some(ns);
+                    }
+                }
+            }
+            if let Some((layer, sx, sy, sw, sh)) = &self.live_panel_layer {
+                if let Ok(brush) = layer.brush().cast() {
+                    let old_scrim = self.live_panel_style.as_ref().map_or_else(|| panel_scrim_for(st.pal.dark, 0.5), |s| s.scrim);
+                    if let Ok(ns) =
+                        GlassStyle::new(&self.gfx, Backdrop::Strip(brush, *sx as f32, *sy as f32, *sw as f32, *sh as f32), self.scale, Self::shadow(st), st.cfg.look.liquid_strength(), old_scrim)
+                    {
+                        self.live_panel_style = Some(ns);
+                    }
                 }
             }
         }
-        let ui_style = self.live_style.as_ref().unwrap_or(&self.style);
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
-        for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
-            s.redo(&cx, ui_style)?;
+        let bar_style = self.live_style.as_ref().unwrap_or(&self.style);
+        let panel_style = self.live_panel_style.as_ref().or(self.live_style.as_ref()).unwrap_or(&self.style);
+        for (_, s) in &mut self.bar {
+            s.redo(&cx, if matches!(s.what, What::Island(_)) { bar_style } else { panel_style })?;
+        }
+        for s in [&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten() {
+            s.redo(&cx, panel_style)?;
         }
         self.target = None;
         self.touch.tint(Self::glow(st))
@@ -327,16 +381,48 @@ impl Overlay {
         (l, t, (r - l).max(1), (b - t).max(1))
     }
 
-    fn apply_live_style(&mut self, st: &State, motion: Motion, x: i32, y: i32, w: i32, h: i32) -> bool {
+    fn apply_live_style(&mut self, st: &State, motion: Motion, x: i32, y: i32, w: i32, h: i32, scrim: Color, panel_scrim: Option<Color>) -> bool {
         let Some(brush) = self.live_strip.as_ref().and_then(|s| s.0.brush().cast().ok()) else { return false };
-        let Ok(style) = GlassStyle::new(&self.gfx, Backdrop::Strip(brush, x as f32, y as f32, w as f32, h as f32), self.scale, Self::shadow(st), st.cfg.look.liquid_strength()) else {
+        let Ok(style) = GlassStyle::new(&self.gfx, Backdrop::Strip(brush, x as f32, y as f32, w as f32, h as f32), self.scale, Self::shadow(st), st.cfg.look.liquid_strength(), scrim) else {
             return false;
         };
         self.live_style = Some(style);
+        if let (Some(ps), Some((layer, px, py, pw, ph))) = (panel_scrim, &self.live_panel_layer) {
+            if let Ok(pb) = layer.brush().cast() {
+                if let Ok(pstyle) = GlassStyle::new(&self.gfx, Backdrop::Strip(pb, *px as f32, *py as f32, *pw as f32, *ph as f32), self.scale, Self::shadow(st), st.cfg.look.liquid_strength(), ps) {
+                    self.live_panel_style = Some(pstyle);
+                }
+            }
+        }
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
-        let ui_style = self.live_style.as_ref().unwrap();
-        for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
-            let _ = s.redo(&cx, ui_style);
+        let bar_style = self.live_style.as_ref().unwrap();
+        let panel_style = self.live_panel_style.as_ref().unwrap_or(bar_style);
+        for (_, s) in &mut self.bar {
+            let _ = s.redo(&cx, if matches!(s.what, What::Island(_)) { bar_style } else { panel_style });
+        }
+        for s in [&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten() {
+            let _ = s.redo(&cx, panel_style);
+        }
+        true
+    }
+
+    fn apply_live_panel_style(&mut self, st: &State, motion: Motion, panel_scrim: Color) -> bool {
+        let Some((layer, px, py, pw, ph)) = &self.live_panel_layer else { return false };
+        let Ok(pb) = layer.brush().cast() else { return false };
+        let Ok(pstyle) = GlassStyle::new(&self.gfx, Backdrop::Strip(pb, *px as f32, *py as f32, *pw as f32, *ph as f32), self.scale, Self::shadow(st), st.cfg.look.liquid_strength(), panel_scrim)
+        else {
+            return false;
+        };
+        self.live_panel_style = Some(pstyle);
+        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        let panel_style = self.live_panel_style.as_ref().unwrap();
+        for (_, s) in &mut self.bar {
+            if !matches!(s.what, What::Island(_)) {
+                let _ = s.redo(&cx, panel_style);
+            }
+        }
+        for s in [&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten() {
+            let _ = s.redo(&cx, panel_style);
         }
         true
     }
@@ -353,32 +439,111 @@ impl Overlay {
             self.capture_excluded = true;
         }
         let (x, y, w, h) = self.live_region(st);
-        let Some(px) = smooth_platform::wins::capture_strip(self.m.x + x, self.m.y + y, w, h) else {
+        let Some(pixels) = smooth_platform::wins::capture_strip(self.m.x + x, self.m.y + y, w, h) else {
             return false;
         };
-        let hash = px.iter().step_by(16).fold(0xcbf2_9ce4_8422_2325u64, |acc, b| (acc ^ *b as u64).wrapping_mul(0x100_0000_01b3));
+        let hash = pixels.iter().step_by(16).fold(0xcbf2_9ce4_8422_2325u64, |acc, b| (acc ^ *b as u64).wrapping_mul(0x100_0000_01b3));
+        let panel_needed = self.has_open_panel();
         let same_geom = self.live_strip.as_ref().is_some_and(|s| s.1 == x && s.2 == y && s.3 == w && s.4 == h && !s.0.stale());
-        if same_geom && self.live_strip.as_ref().is_some_and(|s| s.5 == hash) {
+        let panel_ready =
+            panel_needed == self.live_panel_layer.is_some() && (!panel_needed || self.live_panel_layer.as_ref().is_some_and(|s| s.1 == x && s.2 == y && s.3 == w && s.4 == h && !s.0.stale()));
+        if same_geom && panel_ready && self.live_strip.as_ref().is_some_and(|s| s.5 == hash) {
             return false;
         }
+        // Compute bar luminance across compact taskbar islands for crisp clear glass.
+        let mut bar_lum = rect_lum(&pixels, w, h, 0, 0, w, h);
+        let mut panel_lum = bar_lum;
+        let mut saw_panel = false;
+        for (_, s) in &self.bar {
+            let p = px(s.rect, self.scale);
+            let lum = rect_lum(&pixels, w, h, p.x as i32 - x, p.y as i32 - y, p.w as i32, p.h as i32);
+            if matches!(s.what, What::Island(_)) {
+                bar_lum = if st.pal.dark { bar_lum.max(lum) } else { bar_lum.min(lum) };
+            } else {
+                panel_lum = if saw_panel {
+                    if st.pal.dark {
+                        panel_lum.max(lum)
+                    } else {
+                        panel_lum.min(lum)
+                    }
+                } else {
+                    lum
+                };
+                saw_panel = true;
+            }
+        }
+        for s in [&self.pop, &self.sheet, &self.menu, &self.tip, &self.cargo].into_iter().flatten() {
+            let p = px(s.rect, self.scale);
+            let lum = rect_lum(&pixels, w, h, p.x as i32 - x, p.y as i32 - y, p.w as i32, p.h as i32);
+            panel_lum = if saw_panel {
+                if st.pal.dark {
+                    panel_lum.max(lum)
+                } else {
+                    panel_lum.min(lum)
+                }
+            } else {
+                lum
+            };
+            saw_panel = true;
+        }
+        let scrim = scrim_for(st.pal.dark, bar_lum, true);
+        let mut panel_scrim = None;
+        let mut panel_geom_changed = false;
+        if panel_needed {
+            let mut blurred = smooth_platform::image::Pixels { w: w as u32, h: h as u32, bgra: pixels.clone() }.shrink((w / 3).max(1) as u32, (h / 3).max(1) as u32);
+            blurred.blur(6);
+            let (bw, bh) = (blurred.w, blurred.h);
+            let same_panel_geom = self.live_panel_layer.as_ref().is_some_and(|s| s.1 == x && s.2 == y && s.3 == w && s.4 == h && !s.0.stale());
+            if same_panel_geom {
+                if self.live_panel_layer.as_ref().unwrap().0.paint(bw as f32, bh as f32, 1.0, |p| p.raw(bw, bh, &blurred.bgra)).is_ok() {
+                    panel_scrim = Some(panel_scrim_for(st.pal.dark, panel_lum));
+                }
+            } else if let Ok(l) = self.gfx.layer() {
+                if l.paint(bw as f32, bh as f32, 1.0, |p| p.raw(bw, bh, &blurred.bgra)).is_ok() && l.stretch().is_ok() {
+                    self.live_panel_layer = Some((l, x, y, w, h));
+                    panel_scrim = Some(panel_scrim_for(st.pal.dark, panel_lum));
+                    panel_geom_changed = true;
+                }
+            }
+        } else {
+            self.live_panel_layer = None;
+            self.live_panel_style = None;
+        }
         if same_geom {
-            if self.live_strip.as_ref().unwrap().0.paint(w as f32, h as f32, 1.0, |p| p.raw(w as u32, h as u32, &px)).is_err() {
+            if self.live_strip.as_ref().unwrap().0.paint(w as f32, h as f32, 1.0, |p| p.raw(w as u32, h as u32, &pixels)).is_err() {
                 return false;
             }
             if let Some(s) = &mut self.live_strip {
                 s.5 = hash;
             }
-            if self.live_style.as_ref().is_some_and(|s| s.liquid != st.cfg.look.liquid_strength()) {
-                let _ = self.apply_live_style(st, motion, x, y, w, h);
+            let need_bar_restyle = self.live_style.as_ref().is_some_and(|s| {
+                let liquid_changed = s.liquid != st.cfg.look.liquid_strength();
+                let scrim_changed = s.scrim.r != scrim.r || (s.scrim.a - scrim.a).abs() > 0.04;
+                liquid_changed || scrim_changed
+            });
+            let need_panel_restyle = panel_scrim.is_some_and(|ps| {
+                panel_geom_changed
+                    || self.live_panel_style.as_ref().is_none_or(|s| {
+                        let liquid_changed = s.liquid != st.cfg.look.liquid_strength();
+                        let scrim_changed = s.scrim.r != ps.r || (s.scrim.a - ps.a).abs() > 0.04;
+                        liquid_changed || scrim_changed
+                    })
+            });
+            if need_bar_restyle {
+                let _ = self.apply_live_style(st, motion, x, y, w, h, scrim, panel_scrim);
+            } else if need_panel_restyle {
+                if let Some(ps) = panel_scrim {
+                    let _ = self.apply_live_panel_style(st, motion, ps);
+                }
             }
             true
         } else {
             let Ok(l) = self.gfx.layer() else { return false };
-            if l.paint(w as f32, h as f32, 1.0, |p| p.raw(w as u32, h as u32, &px)).is_err() {
+            if l.paint(w as f32, h as f32, 1.0, |p| p.raw(w as u32, h as u32, &pixels)).is_err() {
                 return false;
             }
             self.live_strip = Some((l, x, y, w, h, hash));
-            self.apply_live_style(st, motion, x, y, w, h)
+            self.apply_live_style(st, motion, x, y, w, h, scrim, panel_scrim)
         }
     }
 
@@ -459,7 +624,9 @@ impl Overlay {
                 Some(k) => {
                     let (_, mut s) = old.remove(k);
                     let held = shown.held.is_some_and(|h| h.0 == *i);
-                    let opens = matches!(s.what, What::Island(_)) && !matches!(what, What::Island(_));
+                    let was_panel = !matches!(s.what, What::Island(_));
+                    let is_panel = !matches!(what, What::Island(_));
+                    let opens = !was_panel && is_panel;
                     // Growing swings a little, going back does not.
                     let spring = match panel {
                         _ if held || unseen => None,
@@ -467,6 +634,9 @@ impl Overlay {
                         _ => motion.panel(),
                     };
                     s.update(&cx, &what, *r, dirty, spring)?;
+                    if was_panel != is_panel {
+                        s.redo(&cx, self.bar_style(&what))?;
+                    }
                     if opens || held {
                         s.glass.lift(0.0, motion.feedback())?;
                         // Panels lie above the other islands.
@@ -481,7 +651,7 @@ impl Overlay {
                     self.bar.push((*i, s));
                 }
                 None => {
-                    let bar_style = self.live_style.as_ref().unwrap_or(&self.style);
+                    let bar_style = self.bar_style(&what);
                     let s = Surface::new(&cx, bar_style, size, &what, *r, edge)?;
                     let c = Carrier::new(&self.gfx, &s.glass)?;
                     self.bars.Children()?.InsertAtTop(&c.visual)?;
@@ -521,6 +691,7 @@ impl Overlay {
                 _ => layout::above(st, cx.ctx, p.from, s, 10.0),
             }
         };
+        let ui_style = self.live_panel_style.as_ref().or(self.live_style.as_ref()).unwrap_or(&self.style);
         let slots = [(&mut self.pop, floating(&panel, false), edge), (&mut self.sheet, floating(&panel, true), (0.5, 0.5)), (&mut self.menu, menu, (0.0, 0.0)), (&mut self.tip, tip, edge)];
         for (slot, want, anchor) in slots {
             match (slot.as_mut(), want) {
@@ -533,7 +704,6 @@ impl Overlay {
                 }
                 (None, Some(p)) => {
                     let r = rect_of(&p);
-                    let ui_style = self.live_style.as_ref().unwrap_or(&self.style);
                     let s = Surface::new(&cx, ui_style, size, &p.what, r, anchor)?;
                     self.panels.Children()?.InsertAtTop(&s.glass.root)?;
                     let at = match &p.what {
@@ -561,7 +731,8 @@ impl Overlay {
         if st.cfg.look.liquid_on {
             let (x, y, w, h) = self.live_region(st);
             let fits = self.live_strip.as_ref().is_some_and(|s| s.1 <= x && s.2 <= y && s.1 + s.3 >= x + w && s.2 + s.4 >= y + h);
-            if !fits {
+            let missing_panel = self.has_open_panel() && self.live_panel_style.is_none();
+            if !fits || missing_panel {
                 let _ = self.update_live_strip(st, motion);
             }
         }
@@ -591,7 +762,7 @@ impl Overlay {
             (Some(s), Some((what, r))) => s.update(&cx, what, *r, dirty, None)?,
             (None, Some((what, r))) => {
                 // At once: it takes the place of what the pointer was on.
-                let ui_style = self.live_style.as_ref().unwrap_or(&self.style);
+                let ui_style = self.panel_style();
                 let s = Surface::new(&cx, ui_style, size, what, *r, (0.0, 0.0))?;
                 self.panels.Children()?.InsertAtTop(&s.glass.root)?;
                 s.glass.show()?;
@@ -1120,5 +1291,77 @@ mod tests {
         assert_eq!(Side::of(Scene { news: true, middle: true, ..away }), Side::Pill);
         assert_eq!(Side::of(Scene { middle: true, ..away }), Side::Panel);
         assert!(Side::Pill.shows(Island::Pill) && !Side::Pill.shows(Island::Apps));
+    }
+    #[test]
+    fn scrim_protects_text_on_opposing_backgrounds() {
+        // Dark theme over pure dark keeps glass clear; over white applies dark smoke scrim.
+        assert_eq!(scrim_for(true, 0.1, true).a, 0.0);
+        assert!(scrim_for(true, 0.95, true).a > 0.55);
+        assert_eq!(scrim_for(true, 0.95, true).r, 0.0);
+        // Light theme over pure white keeps glass clear; over dark applies light frosted scrim.
+        assert_eq!(scrim_for(false, 0.9, true).a, 0.0);
+        assert!(scrim_for(false, 0.05, true).a > 0.55);
+        assert_eq!(scrim_for(false, 0.05, true).r, 1.0);
+        // Large text panels always maintain a strong frosted readability scrim.
+        let dp_dark = panel_scrim_for(true, 0.0);
+        let dp_light = panel_scrim_for(true, 1.0);
+        assert_eq!(dp_dark.r, 0.0);
+        assert!(dp_dark.a >= 0.62 && dp_light.a >= dp_dark.a && dp_light.a <= 0.78);
+        let lp_light = panel_scrim_for(false, 1.0);
+        let lp_dark = panel_scrim_for(false, 0.0);
+        assert_eq!(lp_light.r, 1.0);
+        assert!(lp_light.a >= 0.68 && lp_dark.a >= lp_light.a && lp_dark.a <= 0.82);
+    }
+}
+
+/// Fast sampled average relative luminance (0.0 = black, 1.0 = white) of a BGRA sub-rectangle.
+fn rect_lum(bgra: &[u8], bw: i32, bh: i32, rx: i32, ry: i32, rw: i32, rh: i32) -> f32 {
+    if bw <= 0 || bh <= 0 || bgra.len() < (bw * bh * 4) as usize {
+        return 0.5;
+    }
+    let x0 = rx.clamp(0, bw - 1);
+    let y0 = ry.clamp(0, bh - 1);
+    let x1 = (rx + rw).clamp(x0 + 1, bw);
+    let y1 = (ry + rh).clamp(y0 + 1, bh);
+    let step_x = ((x1 - x0) / 16).max(1) as usize;
+    let step_y = ((y1 - y0) / 12).max(1) as usize;
+    let (mut sum, mut n) = (0.0f32, 0u32);
+    for y in (y0 as usize..y1 as usize).step_by(step_y) {
+        let row = y * bw as usize * 4;
+        for x in (x0 as usize..x1 as usize).step_by(step_x) {
+            let at = row + x * 4;
+            let (b, g, r) = (bgra[at] as f32, bgra[at + 1] as f32, bgra[at + 2] as f32);
+            sum += (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0;
+            n += 1;
+        }
+    }
+    if n == 0 {
+        0.5
+    } else {
+        sum / n as f32
+    }
+}
+
+/// Computes a smooth dark or light readability scrim so text stays sharp even when `tint = 0`.
+fn scrim_for(dark: bool, lum: f32, liquid: bool) -> Color {
+    let lum = lum.clamp(0.0, 1.0);
+    if dark {
+        let (start, end, max_a) = if liquid { (0.25, 0.88, 0.68) } else { (0.42, 0.92, 0.58) };
+        let t = ((lum - start) / (end - start)).clamp(0.0, 1.0);
+        Color::BLACK.alpha(t * max_a)
+    } else {
+        let (start, end, max_a) = if liquid { (0.75, 0.12, 0.68) } else { (0.52, 0.08, 0.58) };
+        let t = ((start - lum) / (start - end)).clamp(0.0, 1.0);
+        Color::WHITE.alpha(t * max_a)
+    }
+}
+
+/// Strong frosted readability scrim for large text panels (Start, Settings, Quick, menus) over busy windows.
+fn panel_scrim_for(dark: bool, lum: f32) -> Color {
+    let lum = lum.clamp(0.0, 1.0);
+    if dark {
+        Color::BLACK.alpha((0.62 + 0.16 * lum).clamp(0.62, 0.78))
+    } else {
+        Color::WHITE.alpha((0.68 + 0.14 * (1.0 - lum)).clamp(0.68, 0.82))
     }
 }

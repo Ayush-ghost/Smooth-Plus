@@ -45,10 +45,12 @@ pub struct GlassStyle {
     pub shadow_reach: f32,
     /// Liquid Glass specular sheen and rim intensity (0.0 = off, 1.0 = full).
     pub liquid: f32,
+    /// Adaptive contrast scrim behind text when the background fights the theme polarity.
+    pub scrim: Color,
 }
 
 impl GlassStyle {
-    pub fn new(gfx: &Rc<Gfx>, backdrop: Backdrop, scale: f32, strength: f32, liquid: f32) -> Result<GlassStyle> {
+    pub fn new(gfx: &Rc<Gfx>, backdrop: Backdrop, scale: f32, strength: f32, liquid: f32, scrim: Color) -> Result<GlassStyle> {
         let (reach, corner) = ((34.0 * scale).round(), (22.0 * scale).round());
         let inset = reach + corner;
         let n = (inset * 2.0) as u32 + 2;
@@ -59,19 +61,23 @@ impl GlassStyle {
         let nine = gfx.compositor.CreateNineGridBrush()?;
         nine.SetInsets(inset)?;
         nine.SetSource(layer.brush())?;
-        Ok(GlassStyle { backdrop, shadow: nine, shadow_reach: reach, liquid: liquid.clamp(0.0, 1.0) })
+        Ok(GlassStyle { backdrop, shadow: nine, shadow_reach: reach, liquid: liquid.clamp(0.0, 1.0), scrim })
     }
+}
+
+/// Porter-Duff source-over blend of `over` on top of `under`.
+fn composite(over: Color, under: Color) -> Color {
+    let a = over.a + under.a * (1.0 - over.a);
+    if a <= 1e-4 {
+        return Color::BLACK.alpha(0.0);
+    }
+    let m = |o: f32, u: f32| (o * over.a + u * under.a * (1.0 - over.a)) / a;
+    Color { r: m(over.r, under.r), g: m(over.g, under.g), b: m(over.b, under.b), a }
 }
 
 /// Blends a crisp white specular glass sheen over `base` without muddying zero-tint glass.
 fn glass_stop(base: Color, sheen: f32) -> Color {
-    let s = sheen.clamp(0.0, 1.0);
-    let a = s + base.a * (1.0 - s);
-    if a <= 1e-4 {
-        return Color::WHITE.alpha(0.0);
-    }
-    let m = |c: f32| (s + c * base.a * (1.0 - s)) / a;
-    Color { r: m(base.r), g: m(base.g), b: m(base.b), a }
+    composite(Color::WHITE.alpha(sheen.clamp(0.0, 1.0)), base)
 }
 
 fn shadow_pixels(n: u32, reach: f32, corner: f32, strength: f32) -> Vec<u8> {
@@ -282,18 +288,22 @@ impl Glass {
         let tint = c.CreateLinearGradientBrush()?;
         tint.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
         tint.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
+        let t0 = composite(s.scrim, p.tint.0);
+        let t1 = composite(s.scrim, p.tint.1);
         let k = s.liquid;
         if k > 0.0 {
-            let mid = p.tint.0.mix(p.tint.1, 0.5);
+            let mid = t0.mix(t1, 0.5);
+            // Slightly calm the white sheen when a strong dark scrim is protecting white text.
+            let sheen_k = k * if p.dark { 1.0 - 0.42 * s.scrim.a } else { 1.0 };
             let stops = tint.ColorStops()?;
-            stops.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(glass_stop(p.tint.0, 0.30 * k)))?)?;
-            stops.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.22, ui_color(glass_stop(p.tint.0.mix(mid, 0.35), 0.12 * k)))?)?;
-            stops.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.58, ui_color(glass_stop(mid, 0.03 * k)))?)?;
-            stops.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.84, ui_color(glass_stop(mid.mix(p.tint.1, 0.65), 0.08 * k)))?)?;
-            stops.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(glass_stop(p.tint.1, 0.19 * k)))?)?;
+            stops.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(glass_stop(t0, 0.28 * sheen_k)))?)?;
+            stops.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.22, ui_color(glass_stop(t0.mix(mid, 0.35), 0.11 * sheen_k)))?)?;
+            stops.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.58, ui_color(glass_stop(mid, 0.02 * sheen_k)))?)?;
+            stops.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.84, ui_color(glass_stop(mid.mix(t1, 0.65), 0.07 * sheen_k)))?)?;
+            stops.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(glass_stop(t1, 0.17 * sheen_k)))?)?;
         } else {
-            tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.tint.0))?)?;
-            tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.tint.1))?)?;
+            tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(t0))?)?;
+            tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(t1))?)?;
         }
         self.tint.SetBrush(&tint)?;
 

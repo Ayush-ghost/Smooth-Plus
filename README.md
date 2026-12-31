@@ -39,7 +39,9 @@ Built on top of [fursonek/smooth](https://github.com/fursonek/smooth) (GPL-3.0),
 - **Dynamic Edge Glow & Wallpaper Auto-Refresh ([PR #953](https://github.com/fursonek/smooth/pull/953))** — The taskbar accent and bottom-edge opening glow update automatically whenever your wallpaper or theme color changes, using a start/middle/end content hash, `ImmersiveColorSet` broadcasts, and delayed follow-up refresh ticks.
 - **Solid Blue Weather Cloud** — White `☁️` / `🌫️` weather icons are replaced with a crisp solid filled sky-blue vector cloud (`#3BA6FF`) in both the taskbar weather pill and the Weather tab.
 - **Blur Toggle & Live Intensity Slider** (*Settings → Appearance → Glass*) — Turn wallpaper blur **On/Off** and drag the **Blur intensity** slider (`0`–`30 px`) in real time. Turning Blur **On** automatically switches **Background** to **Wallpaper** and sets **Tint** to **0** (`0.0`–`0.95` range) and turns off *Liquid glass*.
-- **Live Liquid Glass Effect & Intensity Slider** (*Settings → Appearance → Glass*) — Clear glossy macOS-style rim sheen across the taskbar **and** every open menu, panel, and Settings window. Captures the live screen directly behind the UI using `WDA_EXCLUDEFROMCAPTURE` with adaptive smoothing (`50 ms` while moving, `120 ms` when idle), skips uploads when unchanged, and pauses when hidden. Turning *Liquid glass* **On** automatically turns **Blur Off** and clearly notes in Settings that it uses more CPU/RAM.
+- **Live Liquid Glass Effect & Intensity Slider** (*Settings → Appearance → Glass*) — Clear glossy macOS-style rim sheen across the taskbar with **frosted, blurred live Liquid Glass** behind large text panels (**Start menu**, **Settings**, **Quick Settings**, **Weather**, **Clipboard**, **Home**, and menus) so text stays crisp even over busy or white windows. Captures the live screen directly behind the UI using `WDA_EXCLUDEFROMCAPTURE` with adaptive smoothing (`50 ms` while moving, `120 ms` when idle), skips uploads when unchanged, pauses when hidden, and drops the blurred panel layer whenever panels close. Turning *Liquid glass* **On** automatically turns **Blur Off** and clearly notes in Settings that it uses more CPU/RAM.
+- **Adaptive Text Readability Scrim** — Automatically adds a smooth dark smoke scrim over bright/white backgrounds (dark theme) or light frost over dark backgrounds (light theme), with stronger frosted contrast (`0.62–0.78` dark / `0.68–0.82` light) on open panels and menus so text stays sharp even when `tint = 0`.
+- **Taskbar App Hover Effect** — Smooth springy lift (`4.5 px`), subtle scale pop (`1.10×`), and a soft wallpaper-accent radial glow halo glide smoothly across hovered taskbar app icons and the Start button (respects Windows' reduced-motion setting).
 - **EXIF Wallpaper Orientation Fix** — Automatically applies EXIF rotation (`IWICBitmapFlipRotator`) when loading wallpapers so portrait/rotated images always align upright behind the glass.
 - **Auto-Hide Taskbar Switch** (*Settings → Bar → Position*) — Simple **On / Off** toggle right above *Hide by itself* (On = `Always`, Off = `Never`).
 - **Full `Smooth+` Rebrand** — Display name, executable metadata (`Smooth+.exe`), Start Menu shortcut, install folder, and uninstall entry updated to `Smooth+`. Keeps `%LOCALAPPDATA%\Smooth` as the data directory so existing settings carry over seamlessly.
@@ -84,7 +86,7 @@ Built on top of [fursonek/smooth](https://github.com/fursonek/smooth) (GPL-3.0),
 - **Tighter icon bitmap cache (`500` → `160` + `shrink_to_fit()`)** — releases unused icon memory earlier.
 - **Reduced idle stats polling (`2s` → `3s`)** — ~33% fewer background CPU wakeups on the idle bar (open widget panels stay at `1s`).
 - **Cached downscaled wallpaper sources (`1/10` scale)** — dragging the Blur intensity slider skips re-decoding full wallpaper images from disk, uses ~36% fewer blur pixels, and frees the cache when *Wallpaper* glass is off.
-- **Standalone static-CRT release build** — compiled with fat LTO, `opt-level = "s"`, `codegen-units = 1`, stripped symbols, and `+crt-static` (`~4.38 MB`, zero VC++ runtime DLLs required).
+- **Standalone static-CRT release build** — compiled with fat LTO, `opt-level = "s"`, `codegen-units = 1`, stripped symbols, and `+crt-static` (`~4.40 MB`, zero VC++ runtime DLLs required).
 
 ---
 
@@ -133,7 +135,7 @@ accent = ""          # Automatically matches your wallpaper (including edge glow
 hide = "never"       # Toggle On in Settings → Bar for Windows-style auto-hide
 ```
 
-> **Tip:** Smooth+ reads wallpapers without applying JPEG EXIF rotation tags. If a photo's blurred tint looks rotated sideways, save an upright copy with the EXIF orientation tag removed.
+> **Tip:** Smooth+ v2.0 automatically applies JPEG EXIF orientation tags via WIC so rotated photos line up upright behind the glass.
 
 ---
 
@@ -167,7 +169,7 @@ Like **Smooth+**, found a bug, or have an idea?
 - **All modifications in Smooth+ were done by Ayush Sharma.**
 - **Upstream repository & core shell:** **[fursonek/smooth](https://github.com/fursonek/smooth)** — huge credit to the Smooth creator and contributors for building the original native Rust Windows 11 shell.
 - **Dynamic edge glow fix:** **[fursonek/smooth#953](https://github.com/fursonek/smooth/pull/953)** — upstream pull request fixing edge glow accent updates.
-- **Built & customized with:** **[Antigravity](https://antigravity.google)** — assisted with diagnosing the live-glass and EXIF wallpaper bugs, applying PR #953, adding the blur toggle/slider, auto-hide switch, brightness pill, Bluetooth controls, blue weather cloud, Windows 10 static-CRT build, showcase visuals, and packaging.
+- **Built & customized with:** **[Antigravity](https://antigravity.google)** — assisted with diagnosing the live-glass and EXIF wallpaper bugs, applying PR #953, adding the blur toggle/slider, auto-hide switch, brightness pill, Bluetooth controls, blue weather cloud, frosted Liquid Glass panels, adaptive text scrim, app hover effect, Windows 10 static-CRT build, showcase visuals, and packaging.
 - Smooth+ is an independent open-source project and is not affiliated with or endorsed by Microsoft. Windows is a trademark of Microsoft.
 
 ---

@@ -253,6 +253,10 @@ pub struct Page {
     /// On their way out: from where to take them, and when.
     gone: Vec<(ContainerVisual, Visual, Instant)>,
     turned: bool,
+    /// App icon currently lifted/glowing under the pointer.
+    hovered_pic: Option<String>,
+    /// Soft wallpaper-accent radial glow behind the hovered app icon.
+    pic_halo: Option<SpriteVisual>,
     /// Follows the pointer, so it is not told where to be.
     pub held: Option<String>,
     pub out: Out,
@@ -281,6 +285,8 @@ impl Page {
             sprites: HashMap::new(),
             gone: vec![],
             turned: false,
+            hovered_pic: None,
+            pic_halo: None,
             held: None,
             out: Out::default(),
         })
@@ -704,6 +710,69 @@ impl Page {
         }
         if let Some(b) = self.body.as_ref().filter(|_| !done[1]) {
             b.hover.hide(time)?;
+        }
+        // Tactile lift + pop + soft accent glow halo when hovering over any app icon (or Start mark).
+        let pic = p.and_then(|p| self.spot(p).and_then(|s| Some((s.pic.clone()?, s.r))));
+        let next_key = pic.as_ref().map(|(key, _)| key.as_str());
+        if self.hovered_pic.as_deref() != next_key {
+            let up = if cx.st.cfg.bar.edge == Edge::Bottom { k } else { -k };
+            if !cx.motion.reduced {
+                if let Some(old_key) = self.hovered_pic.take() {
+                    if let Some((_, l)) = self.sprites.get(&old_key).and_then(|x| x.pic.as_ref()) {
+                        let v: Visual = l.visual.cast()?;
+                        go(&v, h!("Offset.Y"), None, 0.0, cx.motion.bounce(), Duration::ZERO)?;
+                        scale(&v, None, 1.0, cx.motion.bounce(), Duration::ZERO)?;
+                    }
+                }
+                if let Some((key, _)) = &pic {
+                    if let Some((_, l)) = self.sprites.get(key).and_then(|x| x.pic.as_ref()) {
+                        let v: Visual = l.visual.cast()?;
+                        go(&v, h!("Offset.Y"), None, -4.5 * up, cx.motion.bounce(), Duration::ZERO)?;
+                        scale(&v, None, 1.10, cx.motion.bounce(), Duration::ZERO)?;
+                    }
+                    self.hovered_pic = Some(key.clone());
+                }
+            } else {
+                self.hovered_pic = pic.as_ref().map(|(key, _)| key.clone());
+            }
+        }
+        match pic {
+            Some((_, r)) => {
+                let c = &cx.gfx.compositor;
+                if self.pic_halo.is_none() {
+                    let halo = c.CreateSpriteVisual()?;
+                    let brush = c.CreateRadialGradientBrush()?;
+                    let col = cx.st.pal.accent;
+                    for (at, a) in [(0.0, 0.36), (0.45, 0.14), (1.0, 0.0)] {
+                        brush.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(at, smooth_compose::glass::ui_color(col.alpha(a)))?)?;
+                    }
+                    halo.SetBrush(&brush)?;
+                    halo.SetOpacity(0.0)?;
+                    self.root.Children()?.InsertAbove(&halo, &self.chrome.visual)?;
+                    self.pic_halo = Some(halo);
+                }
+                let halo = self.pic_halo.as_ref().unwrap();
+                if let Ok(b) = halo.Brush()?.cast::<CompositionRadialGradientBrush>() {
+                    let col = cx.st.pal.accent;
+                    let stops = b.ColorStops()?;
+                    if stops.Size()? >= 3 {
+                        stops.GetAt(0)?.SetColor(smooth_compose::glass::ui_color(col.alpha(0.36)))?;
+                        stops.GetAt(1)?.SetColor(smooth_compose::glass::ui_color(col.alpha(0.14)))?;
+                        stops.GetAt(2)?.SetColor(smooth_compose::glass::ui_color(col.alpha(0.0)))?;
+                    }
+                }
+                let sz = (r.w.max(r.h) * 1.65 * k).round();
+                let hx = (r.cx() * k - sz * 0.5).round();
+                let hy = (r.cy() * k - sz * 0.5).round();
+                halo.SetSize(Vector2 { X: sz, Y: sz })?;
+                glide(halo, hx, hy, spring)?;
+                fade(halo, None, 1.0, time, Duration::ZERO)?;
+            }
+            None => {
+                if let Some(halo) = &self.pic_halo {
+                    fade(halo, None, 0.0, time, Duration::ZERO)?;
+                }
+            }
         }
         Ok(())
     }
