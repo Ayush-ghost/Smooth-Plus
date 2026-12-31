@@ -229,6 +229,7 @@ fn rows(l: &mut List, p: Page) {
             l.toggle("Blur", "Switches to Wallpaper background with zero tint", cfg.look.blur_on, |c| {
                 c.look.blur_on ^= true;
                 if c.look.blur_on {
+                    c.look.liquid_on = false;
                     c.look.glass = Glass::Wallpaper;
                     c.look.tint = 0.0;
                 }
@@ -240,6 +241,23 @@ fn rows(l: &mut List, p: Page) {
                 l.ui.slider(slider, (radius - Look::BLUR_MIN) as f32 / range, None, "Blur intensity", Slide::Blur);
                 let color = l.ui.c.text;
                 let label = if radius == 0 { "Off".to_string() } else { format!("{radius} px") };
+                l.ui.right(&label, rect(q.right() - 58.0, q.y, 58.0, q.h), 12.5, 400, color);
+            }
+            l.toggle("Liquid glass", "Live screen glass · uses more CPU/RAM · turns off Blur", cfg.look.liquid_on, |c| {
+                c.look.liquid_on ^= true;
+                if c.look.liquid_on {
+                    c.look.blur_on = false;
+                    c.look.glass = Glass::Wallpaper;
+                    c.look.tint = 0.0;
+                }
+            });
+            if let Some(q) = l.row("Liquid glass intensity", "Sheen, rim glow & vibrance (uses more resources)", 250.0) {
+                let strength = if cfg.look.liquid_on { cfg.look.liquid } else { 0 };
+                let slider = rect(q.right() - 198.0, q.cy() - 14.0, 132.0, 28.0);
+                let range = (Look::LIQUID_MAX - Look::LIQUID_MIN) as f32;
+                l.ui.slider(slider, (strength - Look::LIQUID_MIN) as f32 / range, None, "Liquid glass intensity", Slide::Liquid);
+                let color = l.ui.c.text;
+                let label = if strength == 0 { "Off".to_string() } else { format!("{strength}%") };
                 l.ui.right(&label, rect(q.right() - 58.0, q.y, 58.0, q.h), 12.5, 400, color);
             }
             accent(l);

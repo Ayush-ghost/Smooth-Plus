@@ -38,7 +38,9 @@ Built on top of [fursonek/smooth](https://github.com/fursonek/smooth) (GPL-3.0),
 - **Bluetooth Device Controls & Battery** — Click any Bluetooth device row to **connect** or **disconnect** (audio devices via native `KSPROPSETID_BtAudio` + WinRT fallback), click the **trash icon** to unpair/remove it, see connected device names with battery percentage (e.g., `Headphones · 80%`), and view **Not connected** for disconnected devices.
 - **Dynamic Edge Glow & Wallpaper Auto-Refresh ([PR #953](https://github.com/fursonek/smooth/pull/953))** — The taskbar accent and bottom-edge opening glow update automatically whenever your wallpaper or theme color changes, using a start/middle/end content hash, `ImmersiveColorSet` broadcasts, and delayed follow-up refresh ticks.
 - **Solid Blue Weather Cloud** — White `☁️` / `🌫️` weather icons are replaced with a crisp solid filled sky-blue vector cloud (`#3BA6FF`) in both the taskbar weather pill and the Weather tab.
-- **Blur Toggle & Live Intensity Slider** (*Settings → Appearance → Glass*) — Turn wallpaper blur **On/Off** and drag the **Blur intensity** slider (`0`–`30 px`) in real time. Turning Blur **On** automatically switches **Background** to **Wallpaper** and sets **Tint** to **0** (`0.0`–`0.95` range).
+- **Blur Toggle & Live Intensity Slider** (*Settings → Appearance → Glass*) — Turn wallpaper blur **On/Off** and drag the **Blur intensity** slider (`0`–`30 px`) in real time. Turning Blur **On** automatically switches **Background** to **Wallpaper** and sets **Tint** to **0** (`0.0`–`0.95` range) and turns off *Liquid glass*.
+- **Live Liquid Glass Effect & Intensity Slider** (*Settings → Appearance → Glass*) — Clear glossy macOS-style rim sheen across the taskbar **and** every open menu, panel, and Settings window. Captures the live screen directly behind the UI using `WDA_EXCLUDEFROMCAPTURE` with adaptive smoothing (`50 ms` while moving, `120 ms` when idle), skips uploads when unchanged, and pauses when hidden. Turning *Liquid glass* **On** automatically turns **Blur Off** and clearly notes in Settings that it uses more CPU/RAM.
+- **EXIF Wallpaper Orientation Fix** — Automatically applies EXIF rotation (`IWICBitmapFlipRotator`) when loading wallpapers so portrait/rotated images always align upright behind the glass.
 - **Auto-Hide Taskbar Switch** (*Settings → Bar → Position*) — Simple **On / Off** toggle right above *Hide by itself* (On = `Always`, Off = `Never`).
 - **Full `Smooth+` Rebrand** — Display name, executable metadata (`Smooth+.exe`), Start Menu shortcut, install folder, and uninstall entry updated to `Smooth+`. Keeps `%LOCALAPPDATA%\Smooth` as the data directory so existing settings carry over seamlessly.
 
@@ -82,7 +84,7 @@ Built on top of [fursonek/smooth](https://github.com/fursonek/smooth) (GPL-3.0),
 - **Tighter icon bitmap cache (`500` → `160` + `shrink_to_fit()`)** — releases unused icon memory earlier.
 - **Reduced idle stats polling (`2s` → `3s`)** — ~33% fewer background CPU wakeups on the idle bar (open widget panels stay at `1s`).
 - **Cached downscaled wallpaper sources (`1/10` scale)** — dragging the Blur intensity slider skips re-decoding full wallpaper images from disk, uses ~36% fewer blur pixels, and frees the cache when *Wallpaper* glass is off.
-- **Standalone static-CRT release build** — compiled with fat LTO, `opt-level = "s"`, `codegen-units = 1`, stripped symbols, and `+crt-static` (`~4.36 MB`, zero VC++ runtime DLLs required).
+- **Standalone static-CRT release build** — compiled with fat LTO, `opt-level = "s"`, `codegen-units = 1`, stripped symbols, and `+crt-static` (`~4.38 MB`, zero VC++ runtime DLLs required).
 
 ---
 

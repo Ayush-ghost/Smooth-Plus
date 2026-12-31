@@ -15,6 +15,8 @@ A short log of bugs and issues fixed in **Smooth+** (maintained by **Ayush Sharm
 - **Brightness pill breaking after laptop lid close / sleep:** Replaced the permanent polling-disable latch with a 2-second retry timer, reset bubble state on wake/unlock (`Ev::Resumed`, `Ev::Visible`), and handled `PBT_APMRESUMESUSPEND`.
 
 ### Wallpaper & Visual Fixes
+- **Added live Liquid Glass effect across taskbar, menus, panels, and Settings:** Added *Liquid glass* toggle (mutually exclusive with *Blur*) and intensity slider (`0–100%`) with bright white bevel rim, multi-stop glossy sheen, optical saturation lift, and live `WDA_EXCLUDEFROMCAPTURE` screen capture with adaptive `50 ms / 120 ms` smoothing (clearly labeled in Settings as using more CPU/RAM).
+- **Sideways/misaligned wallpaper behind taskbar (EXIF Orientation):** Applied WIC `IWICBitmapFlipRotator` inside `image::load()` so wallpapers with EXIF rotation tags align upright automatically.
 - **Taskbar & edge glow not updating after wallpaper change:** Added a start/middle/end content hash to the wallpaper cache, handled `ImmersiveColorSet` theme broadcasts, and added delayed follow-up refresh ticks (`450 ms` / `800 ms` + `1500 ms`).
 - **Dynamic edge glow stuck on default blue:** Applied upstream [PR #953](https://github.com/fursonek/smooth/pull/953) so the bottom-edge opening glow matches the active wallpaper/accent color.
 - **White cloud / fog icon in Weather tab & bar:** Replaced the white `☁️` / `🌫️` icons with a solid filled sky-blue cloud (`#3BA6FF`).

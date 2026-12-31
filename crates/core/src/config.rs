@@ -175,6 +175,10 @@ pub struct Look {
     pub blur_on: bool,
     /// Blur radius for wallpaper glass (0–30).
     pub blur: u32,
+    /// Whether the clear glossy Liquid Glass effect is enabled.
+    pub liquid_on: bool,
+    /// Liquid Glass effect intensity (0–100).
+    pub liquid: u32,
     /// `#rrggbb`; empty follows the wallpaper.
     pub accent: String,
     pub font: String,
@@ -327,11 +331,20 @@ impl Default for General {
 impl Look {
     pub const BLUR_MIN: u32 = 0;
     pub const BLUR_MAX: u32 = 30;
+    pub const LIQUID_MIN: u32 = 0;
+    pub const LIQUID_MAX: u32 = 100;
     pub fn blur_radius(&self) -> usize {
         if self.blur_on {
             self.blur as usize
         } else {
             0
+        }
+    }
+    pub fn liquid_strength(&self) -> f32 {
+        if self.liquid_on {
+            (self.liquid.clamp(Self::LIQUID_MIN, Self::LIQUID_MAX) as f32) / Self::LIQUID_MAX as f32
+        } else {
+            0.0
         }
     }
 }
@@ -344,6 +357,8 @@ impl Default for Look {
             tint: 0.62,
             blur_on: false,
             blur: 9,
+            liquid_on: false,
+            liquid: 65,
             accent: String::new(),
             font: String::new(),
             style: MotionStyle::Springy,
@@ -475,6 +490,10 @@ impl Config {
         }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.0, 0.95) } else { 0.62 };
         self.look.blur = self.look.blur.clamp(Look::BLUR_MIN, Look::BLUR_MAX);
+        self.look.liquid = self.look.liquid.clamp(Look::LIQUID_MIN, Look::LIQUID_MAX);
+        if self.look.liquid_on {
+            self.look.blur_on = false;
+        }
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();

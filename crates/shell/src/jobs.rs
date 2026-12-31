@@ -514,7 +514,7 @@ fn codex(root: PathBuf, since: Option<i64>) -> Option<Plan> {
 type WallKey = (String, u64, Option<std::time::SystemTime>, u64);
 struct WallCache {
     main: Option<(WallKey, Pixels, Option<Color>)>,
-    screens: Vec<(isize, i32, i32, WallKey, Pixels)>,
+    screens: Vec<(isize, i32, i32, bool, WallKey, Pixels)>,
 }
 fn head_hash(path: &str) -> u64 {
     use std::io::{Read, Seek, SeekFrom};
@@ -543,8 +543,9 @@ fn wall_key(p: &os::wallpaper::Picture) -> WallKey {
     }
 }
 
-/// `screens`: the ones that need a blurred picture, as id, x, y, width, height.
-pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i32, i32)>, blur: usize) {
+/// `screens`: the ones that need a blurred or liquid-glass picture, as id, x, y, width, height.
+/// `sharp`: decode at higher resolution (1/2 scale) for clear Liquid Glass instead of 1/10 blur scale.
+pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i32, i32)>, blur: usize, sharp: bool) {
     static CACHE: Mutex<WallCache> = Mutex::new(WallCache { main: None, screens: Vec::new() });
     let link = link.clone();
     thread("wallpaper", move || {
@@ -570,14 +571,15 @@ pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i
             return;
         }
         let mut next_cache = Vec::with_capacity(screens.len());
+        let div = if sharp { 2 } else { 10 };
         let blurred = screens
             .into_iter()
             .map(|(id, x, y, w, h)| {
                 let pic = os::wallpaper::current(x + w / 2, y + h / 2);
                 let k = wall_key(&pic);
-                let cached = CACHE.lock().unwrap().screens.iter().find(|c| c.0 == id && c.1 == w && c.2 == h && c.3 == k).map(|c| c.4.clone());
-                let raw = cached.unwrap_or_else(|| os::wallpaper::pixels(&pic, (w / 10).max(1) as u32, (h / 10).max(1) as u32));
-                next_cache.push((id, w, h, k, raw.clone()));
+                let cached = CACHE.lock().unwrap().screens.iter().find(|c| c.0 == id && c.1 == w && c.2 == h && c.3 == sharp && c.4 == k).map(|c| c.5.clone());
+                let raw = cached.unwrap_or_else(|| os::wallpaper::pixels(&pic, (w / div).max(1) as u32, (h / div).max(1) as u32));
+                next_cache.push((id, w, h, sharp, k, raw.clone()));
                 let mut p = raw;
                 if blur > 0 {
                     p.blur(blur);

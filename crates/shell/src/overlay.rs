@@ -143,6 +143,10 @@ pub struct Overlay {
     panels: ContainerVisual,
     touch: Touch,
     style: GlassStyle,
+    live_style: Option<GlassStyle>,
+    /// `(layer, x, y, w, h, hash)` of the live captured region behind the bar and open panels.
+    live_strip: Option<(Layer, i32, i32, i32, i32, u64)>,
+    capture_excluded: bool,
     wall: Option<Layer>,
     lens: Lens,
     thumbs: Thumbs,
@@ -210,7 +214,10 @@ impl Overlay {
             bars,
             panels,
             touch,
-            style: GlassStyle::new(gfx, Backdrop::Solid, scale, Self::shadow(st))?,
+            style: GlassStyle::new(gfx, Backdrop::Solid, scale, Self::shadow(st), 0.0)?,
+            live_style: None,
+            live_strip: None,
+            capture_excluded: false,
             wall: None,
             lens: Lens::new(gfx)?,
             thumbs: Thumbs::new(show),
@@ -274,13 +281,105 @@ impl Overlay {
             }
             None => Backdrop::Live,
         };
-        self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, Self::shadow(st))?;
+        self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, Self::shadow(st), st.cfg.look.liquid_strength())?;
+        if !st.cfg.look.liquid_on || solid {
+            if self.capture_excluded {
+                let _ = smooth_platform::wins::exclude_from_capture(self.show, false);
+                self.capture_excluded = false;
+            }
+            self.live_strip = None;
+            self.live_style = None;
+        } else if let Some((_, sx, sy, sw, sh, _)) = &self.live_strip {
+            if let Ok(brush) = self.live_strip.as_ref().unwrap().0.brush().cast() {
+                if let Ok(ns) = GlassStyle::new(&self.gfx, Backdrop::Strip(brush, *sx as f32, *sy as f32, *sw as f32, *sh as f32), self.scale, Self::shadow(st), st.cfg.look.liquid_strength()) {
+                    self.live_style = Some(ns);
+                }
+            }
+        }
+        let ui_style = self.live_style.as_ref().unwrap_or(&self.style);
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
-            s.redo(&cx, &self.style)?;
+            s.redo(&cx, ui_style)?;
         }
         self.target = None;
         self.touch.tint(Self::glow(st))
+    }
+
+    /// Bounding rect `(x, y, w, h)` in physical overlay pixels covering the bar and any open panels/menus.
+    fn live_region(&self, st: &State) -> (i32, i32, i32, i32) {
+        let strip_h = ((88.0 * self.scale).ceil().max(1.0) as i32).min(self.m.h);
+        let (mut l, mut t, mut r, mut b) = if st.cfg.bar.edge == Edge::Top { (0, 0, self.m.w, strip_h) } else { (0, self.m.h - strip_h, self.m.w, self.m.h) };
+        for s in [&self.pop, &self.sheet, &self.menu, &self.tip, &self.cargo].into_iter().flatten() {
+            let p = px(s.rect, self.scale);
+            l = l.min((p.x.floor() as i32 - 12).max(0));
+            t = t.min((p.y.floor() as i32 - 12).max(0));
+            r = r.max((p.right().ceil() as i32 + 12).min(self.m.w));
+            b = b.max((p.bottom().ceil() as i32 + 12).min(self.m.h));
+        }
+        // Also cover bar islands that grow upward (e.g., Start/Quick/Home attached to the pill).
+        for (_, s) in &self.bar {
+            let p = px(s.rect, self.scale);
+            l = l.min((p.x.floor() as i32 - 12).max(0));
+            t = t.min((p.y.floor() as i32 - 12).max(0));
+            r = r.max((p.right().ceil() as i32 + 12).min(self.m.w));
+            b = b.max((p.bottom().ceil() as i32 + 12).min(self.m.h));
+        }
+        (l, t, (r - l).max(1), (b - t).max(1))
+    }
+
+    fn apply_live_style(&mut self, st: &State, motion: Motion, x: i32, y: i32, w: i32, h: i32) -> bool {
+        let Some(brush) = self.live_strip.as_ref().and_then(|s| s.0.brush().cast().ok()) else { return false };
+        let Ok(style) = GlassStyle::new(&self.gfx, Backdrop::Strip(brush, x as f32, y as f32, w as f32, h as f32), self.scale, Self::shadow(st), st.cfg.look.liquid_strength()) else {
+            return false;
+        };
+        self.live_style = Some(style);
+        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        let ui_style = self.live_style.as_ref().unwrap();
+        for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
+            let _ = s.redo(&cx, ui_style);
+        }
+        true
+    }
+
+    /// Capture the exact screen region behind the taskbar and any open menus, panels, or Settings.
+    pub fn update_live_strip(&mut self, st: &State, motion: Motion) -> bool {
+        if !st.cfg.look.liquid_on || !st.look.transparency || st.cfg.look.glass == smooth_core::config::Glass::Solid || self.side == Side::Gone {
+            return false;
+        }
+        if !self.capture_excluded {
+            if !smooth_platform::wins::exclude_from_capture(self.show, true) {
+                return false;
+            }
+            self.capture_excluded = true;
+        }
+        let (x, y, w, h) = self.live_region(st);
+        let Some(px) = smooth_platform::wins::capture_strip(self.m.x + x, self.m.y + y, w, h) else {
+            return false;
+        };
+        let hash = px.iter().step_by(16).fold(0xcbf2_9ce4_8422_2325u64, |acc, b| (acc ^ *b as u64).wrapping_mul(0x100_0000_01b3));
+        let same_geom = self.live_strip.as_ref().is_some_and(|s| s.1 == x && s.2 == y && s.3 == w && s.4 == h && !s.0.stale());
+        if same_geom && self.live_strip.as_ref().is_some_and(|s| s.5 == hash) {
+            return false;
+        }
+        if same_geom {
+            if self.live_strip.as_ref().unwrap().0.paint(w as f32, h as f32, 1.0, |p| p.raw(w as u32, h as u32, &px)).is_err() {
+                return false;
+            }
+            if let Some(s) = &mut self.live_strip {
+                s.5 = hash;
+            }
+            if self.live_style.as_ref().is_some_and(|s| s.liquid != st.cfg.look.liquid_strength()) {
+                let _ = self.apply_live_style(st, motion, x, y, w, h);
+            }
+            true
+        } else {
+            let Ok(l) = self.gfx.layer() else { return false };
+            if l.paint(w as f32, h as f32, 1.0, |p| p.raw(w as u32, h as u32, &px)).is_err() {
+                return false;
+            }
+            self.live_strip = Some((l, x, y, w, h, hash));
+            self.apply_live_style(st, motion, x, y, w, h)
+        }
     }
 
     /// Keep maximised windows off the bar.
@@ -382,7 +481,8 @@ impl Overlay {
                     self.bar.push((*i, s));
                 }
                 None => {
-                    let s = Surface::new(&cx, &self.style, size, &what, *r, edge)?;
+                    let bar_style = self.live_style.as_ref().unwrap_or(&self.style);
+                    let s = Surface::new(&cx, bar_style, size, &what, *r, edge)?;
                     let c = Carrier::new(&self.gfx, &s.glass)?;
                     self.bars.Children()?.InsertAtTop(&c.visual)?;
                     if first || !self.side.shows(*i) {
@@ -433,7 +533,8 @@ impl Overlay {
                 }
                 (None, Some(p)) => {
                     let r = rect_of(&p);
-                    let s = Surface::new(&cx, &self.style, size, &p.what, r, anchor)?;
+                    let ui_style = self.live_style.as_ref().unwrap_or(&self.style);
+                    let s = Surface::new(&cx, ui_style, size, &p.what, r, anchor)?;
                     self.panels.Children()?.InsertAtTop(&s.glass.root)?;
                     let at = match &p.what {
                         What::Menu(_) => (p.from.x, p.from.y),
@@ -457,6 +558,13 @@ impl Overlay {
             self.pictures(motion);
         }
         self.mask(st);
+        if st.cfg.look.liquid_on {
+            let (x, y, w, h) = self.live_region(st);
+            let fits = self.live_strip.as_ref().is_some_and(|s| s.1 <= x && s.2 <= y && s.1 + s.3 >= x + w && s.2 + s.4 >= y + h);
+            if !fits {
+                let _ = self.update_live_strip(st, motion);
+            }
+        }
         Ok(())
     }
 
@@ -483,7 +591,8 @@ impl Overlay {
             (Some(s), Some((what, r))) => s.update(&cx, what, *r, dirty, None)?,
             (None, Some((what, r))) => {
                 // At once: it takes the place of what the pointer was on.
-                let s = Surface::new(&cx, &self.style, size, what, *r, (0.0, 0.0))?;
+                let ui_style = self.live_style.as_ref().unwrap_or(&self.style);
+                let s = Surface::new(&cx, ui_style, size, what, *r, (0.0, 0.0))?;
                 self.panels.Children()?.InsertAtTop(&s.glass.root)?;
                 s.glass.show()?;
                 self.cargo = Some(s);

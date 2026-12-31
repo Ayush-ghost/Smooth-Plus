@@ -97,6 +97,33 @@ fn copy_out(f: &IWICImagingFactory, src: &IWICBitmapSource, max: u32) -> Result<
         Ok(Pixels { w, h, bgra })
     }
 }
+fn apply_exif_orientation(f: &IWICImagingFactory, fr: &IWICBitmapFrameDecode) -> Result<IWICBitmapSource> {
+    unsafe {
+        let base: IWICBitmapSource = fr.cast()?;
+        let Ok(reader) = fr.GetMetadataQueryReader() else {
+            return Ok(base);
+        };
+        let mut v = windows::Win32::System::Com::StructuredStorage::PROPVARIANT::default();
+        if reader.GetMetadataByName(w!("System.Photo.Orientation"), &mut v).is_err() {
+            return Ok(base);
+        }
+        let orient = v.Anonymous.Anonymous.Anonymous.uiVal;
+        let _ = windows::Win32::System::Com::StructuredStorage::PropVariantClear(&mut v);
+        let opt = match orient {
+            2 => WICBitmapTransformFlipHorizontal,
+            3 => WICBitmapTransformRotate180,
+            4 => WICBitmapTransformFlipVertical,
+            5 => WICBitmapTransformOptions(WICBitmapTransformRotate90.0 | WICBitmapTransformFlipHorizontal.0),
+            6 => WICBitmapTransformRotate90,
+            7 => WICBitmapTransformOptions(WICBitmapTransformRotate270.0 | WICBitmapTransformFlipHorizontal.0),
+            8 => WICBitmapTransformRotate270,
+            _ => return Ok(base),
+        };
+        let rot = f.CreateBitmapFlipRotator()?;
+        rot.Initialize(&base, opt)?;
+        rot.cast()
+    }
+}
 /// Decode a picture file, scaled down so that its longer side is at most `max` (0: as it is).
 pub fn load(path: &str, max: u32) -> Result<Pixels> {
     unsafe {
@@ -113,7 +140,8 @@ pub fn load(path: &str, max: u32) -> Result<Pixels> {
             }
         }
         let (_, fr) = best.ok_or(Error::from(E_FAIL))?;
-        copy_out(&f, &fr.cast()?, max)
+        let src = apply_exif_orientation(&f, &fr)?;
+        copy_out(&f, &src, max)
     }
 }
 pub fn decode(bytes: &[u8], max: u32) -> Result<Pixels> {

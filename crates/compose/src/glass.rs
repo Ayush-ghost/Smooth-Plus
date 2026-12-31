@@ -34,6 +34,8 @@ pub enum Backdrop {
     Live,
     /// The wallpaper, blurred once. Placed at the origin of the overlay.
     Wallpaper(CompositionBrush),
+    /// A live captured region of what is directly behind the UI: `(brush, x, y, w, h)`.
+    Strip(CompositionBrush, f32, f32, f32, f32),
     Solid,
 }
 
@@ -41,10 +43,12 @@ pub struct GlassStyle {
     pub backdrop: Backdrop,
     pub shadow: CompositionNineGridBrush,
     pub shadow_reach: f32,
+    /// Liquid Glass specular sheen and rim intensity (0.0 = off, 1.0 = full).
+    pub liquid: f32,
 }
 
 impl GlassStyle {
-    pub fn new(gfx: &Rc<Gfx>, backdrop: Backdrop, scale: f32, strength: f32) -> Result<GlassStyle> {
+    pub fn new(gfx: &Rc<Gfx>, backdrop: Backdrop, scale: f32, strength: f32, liquid: f32) -> Result<GlassStyle> {
         let (reach, corner) = ((34.0 * scale).round(), (22.0 * scale).round());
         let inset = reach + corner;
         let n = (inset * 2.0) as u32 + 2;
@@ -55,8 +59,19 @@ impl GlassStyle {
         let nine = gfx.compositor.CreateNineGridBrush()?;
         nine.SetInsets(inset)?;
         nine.SetSource(layer.brush())?;
-        Ok(GlassStyle { backdrop, shadow: nine, shadow_reach: reach })
+        Ok(GlassStyle { backdrop, shadow: nine, shadow_reach: reach, liquid: liquid.clamp(0.0, 1.0) })
     }
+}
+
+/// Blends a crisp white specular glass sheen over `base` without muddying zero-tint glass.
+fn glass_stop(base: Color, sheen: f32) -> Color {
+    let s = sheen.clamp(0.0, 1.0);
+    let a = s + base.a * (1.0 - s);
+    if a <= 1e-4 {
+        return Color::WHITE.alpha(0.0);
+    }
+    let m = |c: f32| (s + c * base.a * (1.0 - s)) / a;
+    Color { r: m(base.r), g: m(base.g), b: m(base.b), a }
 }
 
 fn shadow_pixels(n: u32, reach: f32, corner: f32, strength: f32) -> Vec<u8> {
@@ -216,7 +231,22 @@ impl Glass {
                     self.backdrop.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid))?)?;
                 }
             }
-            Backdrop::Wallpaper(b) => self.backdrop.SetBrush(b)?,
+            Backdrop::Wallpaper(b) | Backdrop::Strip(b, ..) => {
+                if s.liquid > 0.0 {
+                    let applied = (|| -> Result<()> {
+                        let src = CompositionEffectSourceParameter::Create(h!("wall"))?;
+                        let fx = Effect::saturation(src.cast::<IGraphicsEffectSource>()?, 1.0 + 0.25 * s.liquid);
+                        let brush = c.CreateEffectFactory(&fx)?.CreateBrush()?;
+                        brush.SetSourceParameter(h!("wall"), b)?;
+                        self.backdrop.SetBrush(&brush)
+                    })();
+                    if applied.is_err() {
+                        self.backdrop.SetBrush(b)?;
+                    }
+                } else {
+                    self.backdrop.SetBrush(b)?;
+                }
+            }
             Backdrop::Solid => self.backdrop.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid))?)?,
         }
         if let Some(f) = &*self.frost.borrow() {
@@ -229,30 +259,61 @@ impl Glass {
             }
             f.SetIsVisible(live)?;
         }
-        // The wallpaper is drawn as if the sprite were the whole screen.
+        // The wallpaper or live strip is drawn in overlay coordinates.
         let expr = |e: &HSTRING| self.expr(e);
-        if let Backdrop::Wallpaper(_) = s.backdrop {
-            self.backdrop.StopAnimation(h!("Offset"))?;
-            self.backdrop.StopAnimation(h!("Size"))?;
-            self.backdrop.SetOffset(Vector3::default())?;
-            self.backdrop.SetSize(self.rim.Size()?)?;
-        } else {
-            self.backdrop.StartAnimation(h!("Offset"), &expr(h!("Vector3(g.px - g.w * g.ax, g.py - g.h * g.ay, 0)"))?)?;
-            self.backdrop.StartAnimation(h!("Size"), &expr(h!("Vector2(g.w, g.h)"))?)?;
+        match s.backdrop {
+            Backdrop::Wallpaper(_) => {
+                self.backdrop.StopAnimation(h!("Offset"))?;
+                self.backdrop.StopAnimation(h!("Size"))?;
+                self.backdrop.SetOffset(Vector3::default())?;
+                self.backdrop.SetSize(self.rim.Size()?)?;
+            }
+            Backdrop::Strip(_, x, y, w, h) => {
+                self.backdrop.StopAnimation(h!("Offset"))?;
+                self.backdrop.StopAnimation(h!("Size"))?;
+                self.backdrop.SetOffset(Vector3 { X: x, Y: y, Z: 0.0 })?;
+                self.backdrop.SetSize(Vector2 { X: w, Y: h })?;
+            }
+            _ => {
+                self.backdrop.StartAnimation(h!("Offset"), &expr(h!("Vector3(g.px - g.w * g.ax, g.py - g.h * g.ay, 0)"))?)?;
+                self.backdrop.StartAnimation(h!("Size"), &expr(h!("Vector2(g.w, g.h)"))?)?;
+            }
         }
         let tint = c.CreateLinearGradientBrush()?;
         tint.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
         tint.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
-        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.tint.0))?)?;
-        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.tint.1))?)?;
+        let k = s.liquid;
+        if k > 0.0 {
+            let mid = p.tint.0.mix(p.tint.1, 0.5);
+            let stops = tint.ColorStops()?;
+            stops.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(glass_stop(p.tint.0, 0.30 * k)))?)?;
+            stops.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.22, ui_color(glass_stop(p.tint.0.mix(mid, 0.35), 0.12 * k)))?)?;
+            stops.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.58, ui_color(glass_stop(mid, 0.03 * k)))?)?;
+            stops.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.84, ui_color(glass_stop(mid.mix(p.tint.1, 0.65), 0.08 * k)))?)?;
+            stops.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(glass_stop(p.tint.1, 0.19 * k)))?)?;
+        } else {
+            tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.tint.0))?)?;
+            tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.tint.1))?)?;
+        }
         self.tint.SetBrush(&tint)?;
 
         let rim = c.CreateLinearGradientBrush()?;
         rim.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
         rim.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
-        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.rim))?)?;
-        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.rim.alpha(p.rim.a * 0.3)))?)?;
-        self.rim.Shapes()?.GetAt(0)?.cast::<CompositionSpriteShape>()?.SetStrokeBrush(&rim)?;
+        let rim_shape = self.rim.Shapes()?.GetAt(0)?.cast::<CompositionSpriteShape>()?;
+        if k > 0.0 {
+            rim_shape.SetStrokeThickness(1.0 + 0.55 * k)?;
+            let stops = rim.ColorStops()?;
+            stops.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(Color::WHITE.alpha((0.88 * k).max(p.rim.a))))?)?;
+            stops.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.38, ui_color(Color::WHITE.alpha((0.28 * k).max(p.rim.a * 0.45))))?)?;
+            stops.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.76, ui_color(Color::WHITE.alpha((0.32 * k).max(p.rim.a * 0.35))))?)?;
+            stops.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(Color::WHITE.alpha((0.68 * k).max(p.rim.a * 0.30))))?)?;
+        } else {
+            rim_shape.SetStrokeThickness(1.0)?;
+            rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.rim))?)?;
+            rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.rim.alpha(p.rim.a * 0.3)))?)?;
+        }
+        rim_shape.SetStrokeBrush(&rim)?;
 
         self.shadow.SetBrush(&s.shadow)?;
         let r = s.shadow_reach;

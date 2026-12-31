@@ -78,6 +78,7 @@ pub enum Tick {
     Clean,
     Save,
     Restyle,
+    Liquid,
     Display,
     Trim,
     /// The second click of a double click on a tray icon did not come.
@@ -362,6 +363,9 @@ impl App {
             a.at(t, now);
         }
         a.arrived();
+        if a.st.cfg.look.liquid_on {
+            a.after(Tick::Liquid, 150);
+        }
         if !a.st.cfg.general.welcomed && !run.hands_off {
             a.open(What::Welcome(0), None, None);
         }
@@ -707,6 +711,20 @@ impl App {
             Tick::Clean => crate::update::clean(),
             Tick::Save => self.save(),
             Tick::Restyle => self.restyle(),
+            Tick::Liquid => {
+                if self.st.cfg.look.liquid_on {
+                    let mut changed = false;
+                    if self.visible && !self.game {
+                        for s in &mut self.screens {
+                            if !self.covered.contains(&s.m.id) && s.side != Side::Gone {
+                                changed |= s.update_live_strip(&self.st, self.motion);
+                            }
+                        }
+                    }
+                    // Smooth 50 ms (~20 fps) while moving/changing, relaxing to 120 ms when idle.
+                    self.after(Tick::Liquid, if changed { 50 } else { 120 });
+                }
+            }
             Tick::Wallpaper => {
                 self.wallpaper();
                 if let Some(ms) = self.wallpaper_again.pop() {
@@ -1275,7 +1293,7 @@ impl App {
     pub fn wallpaper(&self) {
         let v = if self.wallpaper_glass() { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect() } else { vec![] };
         let main = self.screens.first().map_or((0, 0), |s| (s.m.x + s.m.w / 2, s.m.y + s.m.h / 2));
-        jobs::wallpaper(&self.link, main, v, self.st.cfg.look.blur_radius());
+        jobs::wallpaper(&self.link, main, v, self.st.cfg.look.blur_radius(), self.st.cfg.look.liquid_on);
     }
 
     fn monitors(&self) -> Vec<util::Monitor> {
@@ -2176,8 +2194,13 @@ impl App {
                 self.gfx.shared.set_family(&now.look.font);
             }
             self.look();
-            if was.look.glass != now.look.glass || was.look.blur_on != now.look.blur_on || was.look.blur != now.look.blur {
+            if was.look.glass != now.look.glass || was.look.blur_on != now.look.blur_on || was.look.blur != now.look.blur || was.look.liquid_on != now.look.liquid_on {
                 self.wallpaper();
+            }
+            if now.look.liquid_on && !was.look.liquid_on {
+                self.later(Tick::Liquid, 50);
+            } else if !now.look.liquid_on && was.look.liquid_on {
+                self.cancel(Tick::Liquid);
             }
             self.after(Tick::Restyle, 25);
         }
@@ -2273,6 +2296,9 @@ impl App {
     }
     fn leave(&mut self) {
         wins::HIDE_BUBBLE_FAST.store(false, Relaxed);
+        for s in &self.screens {
+            let _ = wins::exclude_from_capture(s.show, false);
+        }
         self.screen_time();
         self.save();
         audio::stop_listening();

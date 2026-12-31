@@ -559,6 +559,18 @@ impl App {
                 c.look.blur = b;
                 c.look.blur_on = b > 0;
                 if !was_on && c.look.blur_on {
+                    c.look.liquid_on = false;
+                    c.look.glass = smooth_core::config::Glass::Wallpaper;
+                    c.look.tint = 0.0;
+                }
+            }),
+            Slide::Liquid => self.set(|c| {
+                let lv = (smooth_core::config::Look::LIQUID_MIN as f32 + (smooth_core::config::Look::LIQUID_MAX - smooth_core::config::Look::LIQUID_MIN) as f32 * v).round() as u32;
+                let was_on = c.look.liquid_on;
+                c.look.liquid = lv;
+                c.look.liquid_on = lv > 0;
+                if !was_on && c.look.liquid_on {
+                    c.look.blur_on = false;
                     c.look.glass = smooth_core::config::Glass::Wallpaper;
                     c.look.tint = 0.0;
                 }
