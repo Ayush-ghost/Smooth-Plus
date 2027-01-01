@@ -523,51 +523,126 @@ pub fn exclude_from_capture(h: isize, on: bool) -> bool {
     unsafe { SetWindowDisplayAffinity(hwnd(h), if on { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE }).is_ok() }
 }
 
+/// Reusable GDI capture buffer so live Liquid Glass skips per-frame DC/DIB/Vec allocations.
+#[derive(Default)]
+pub struct StripCapture {
+    mem: isize,
+    dib: isize,
+    old: isize,
+    bits: *mut std::ffi::c_void,
+    w: i32,
+    h: i32,
+    pub buf: Vec<u8>,
+}
+
+impl StripCapture {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Release cached GDI bitmap, DC, and pixel buffer immediately.
+    pub fn clear(&mut self) {
+        unsafe {
+            if self.mem != 0 {
+                let mem = HDC(self.mem as *mut _);
+                if self.old != 0 {
+                    SelectObject(mem, HGDIOBJ(self.old as *mut _));
+                    self.old = 0;
+                }
+                if self.dib != 0 {
+                    let _ = DeleteObject(HGDIOBJ(self.dib as *mut _));
+                    self.dib = 0;
+                }
+                let _ = DeleteDC(mem);
+                self.mem = 0;
+            }
+        }
+        self.bits = std::ptr::null_mut();
+        self.w = 0;
+        self.h = 0;
+        self.buf = Vec::new();
+    }
+
+    /// Capture desktop `(x, y, src_w, src_h)` downsampled straight into `(dst_w, dst_h)` top-down BGRA.
+    pub fn capture(&mut self, x: i32, y: i32, src_w: i32, src_h: i32, dst_w: i32, dst_h: i32) -> Option<&mut [u8]> {
+        if src_w <= 0 || src_h <= 0 || dst_w <= 0 || dst_h <= 0 {
+            return None;
+        }
+        unsafe {
+            let screen = GetDC(None);
+            if screen.is_invalid() {
+                return None;
+            }
+            if self.mem == 0 || self.w != dst_w || self.h != dst_h {
+                self.clear();
+                let mem = CreateCompatibleDC(Some(screen));
+                if mem.is_invalid() {
+                    ReleaseDC(None, screen);
+                    return None;
+                }
+                let mut bi = BITMAPINFO::default();
+                bi.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
+                bi.bmiHeader.biWidth = dst_w;
+                bi.bmiHeader.biHeight = -dst_h; // top-down
+                bi.bmiHeader.biPlanes = 1;
+                bi.bmiHeader.biBitCount = 32;
+                bi.bmiHeader.biCompression = BI_RGB.0;
+                let mut bits: *mut std::ffi::c_void = std::ptr::null_mut();
+                let Ok(dib) = CreateDIBSection(Some(screen), &bi, DIB_RGB_COLORS, &mut bits, None, 0) else {
+                    let _ = DeleteDC(mem);
+                    ReleaseDC(None, screen);
+                    return None;
+                };
+                if bits.is_null() {
+                    let _ = DeleteObject(dib.into());
+                    let _ = DeleteDC(mem);
+                    ReleaseDC(None, screen);
+                    return None;
+                }
+                let old = SelectObject(mem, dib.into());
+                SetStretchBltMode(mem, COLORONCOLOR);
+                self.mem = mem.0 as isize;
+                self.dib = dib.0 as isize;
+                self.old = old.0 as isize;
+                self.bits = bits;
+                self.w = dst_w;
+                self.h = dst_h;
+            }
+            let mem = HDC(self.mem as *mut _);
+            let ok = if src_w == dst_w && src_h == dst_h {
+                BitBlt(mem, 0, 0, dst_w, dst_h, Some(screen), x, y, SRCCOPY).is_ok()
+            } else {
+                StretchBlt(mem, 0, 0, dst_w, dst_h, Some(screen), x, y, src_w, src_h, SRCCOPY).as_bool()
+            };
+            ReleaseDC(None, screen);
+            if !ok {
+                return None;
+            }
+            let len = (dst_w as usize) * (dst_h as usize) * 4;
+            if self.buf.len() != len {
+                self.buf.resize(len, 255);
+            }
+            let src = std::slice::from_raw_parts(self.bits as *const u8, len);
+            self.buf.copy_from_slice(src);
+            // Desktop BitBlt/StretchBlt leaves alpha at 0; mark every pixel opaque for Direct2D.
+            for a in self.buf.iter_mut().skip(3).step_by(4) {
+                *a = 255;
+            }
+            Some(&mut self.buf)
+        }
+    }
+}
+
+impl Drop for StripCapture {
+    fn drop(&mut self) {
+        self.clear();
+    }
+}
+
 /// Capture a rectangular strip of the desktop in top-down premultiplied BGRA pixels.
 pub fn capture_strip(x: i32, y: i32, w: i32, h: i32) -> Option<Vec<u8>> {
-    use windows::Win32::Graphics::Gdi::*;
-    if w <= 0 || h <= 0 {
-        return None;
-    }
-    unsafe {
-        let screen = GetDC(None);
-        if screen.is_invalid() {
-            return None;
-        }
-        let mem = CreateCompatibleDC(Some(screen));
-        if mem.is_invalid() {
-            ReleaseDC(None, screen);
-            return None;
-        }
-        let mut bi = BITMAPINFO::default();
-        bi.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
-        bi.bmiHeader.biWidth = w;
-        bi.bmiHeader.biHeight = -h; // top-down
-        bi.bmiHeader.biPlanes = 1;
-        bi.bmiHeader.biBitCount = 32;
-        bi.bmiHeader.biCompression = BI_RGB.0;
-        let mut bits: *mut std::ffi::c_void = std::ptr::null_mut();
-        let dib = CreateDIBSection(Some(screen), &bi, DIB_RGB_COLORS, &mut bits, None, 0).ok();
-        let out = dib.and_then(|bmp| {
-            let old = SelectObject(mem, bmp.into());
-            let ok = BitBlt(mem, 0, 0, w, h, Some(screen), x, y, SRCCOPY).is_ok() && !bits.is_null();
-            let res = ok.then(|| {
-                let len = (w as usize) * (h as usize) * 4;
-                let mut px = std::slice::from_raw_parts(bits as *const u8, len).to_vec();
-                // Desktop BitBlt leaves alpha at 0; mark every pixel opaque for Direct2D.
-                for a in px.iter_mut().skip(3).step_by(4) {
-                    *a = 255;
-                }
-                px
-            });
-            SelectObject(mem, old);
-            let _ = DeleteObject(bmp.into());
-            res
-        });
-        let _ = DeleteDC(mem);
-        ReleaseDC(None, screen);
-        out
-    }
+    let mut cap = StripCapture::new();
+    cap.capture(x, y, w, h, w, h).map(|b| b.to_vec())
 }
 
 /// Hide it, if it is still what it was. Explorer shows it again by itself the next time, whether we are there or not.

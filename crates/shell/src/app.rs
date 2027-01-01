@@ -503,7 +503,7 @@ impl App {
             Some(What::Widget(i)) => Some(*i),
             _ => None,
         };
-        let measured = |i: &Island| matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network);
+        let measured = |i: &Island| matches!(i, Island::Memory | Island::Cpu | Island::Gpu | Island::Disk | Island::Network);
         let stats = widget.is_some_and(|i| measured(&i)) || bar && self.st.cfg.bar.order.iter().any(measured);
         if stats && !self.waiting(Tick::Stats) {
             // Real numbers as soon as possible: the processor's load needs two looks.
@@ -578,9 +578,11 @@ impl App {
                 };
                 let bar = self.visible && !self.game && self.screens.iter().any(|s| s.side == Side::Here);
                 let disk_bar = bar && self.st.cfg.bar.order.contains(&Island::Disk);
+                let gpu_bar = bar && self.st.cfg.bar.order.contains(&Island::Gpu);
                 let ask = StatsAsk {
                     disks: widget == Some(Island::Disk) || disk_bar,
                     disk_activity: widget == Some(Island::Disk) || disk_bar && self.st.cfg.bar.disk == DiskShows::Activity,
+                    gpu: widget == Some(Island::Gpu) || gpu_bar,
                     top: match widget {
                         Some(Island::Memory) => Some(true),
                         Some(Island::Cpu) => Some(false),
@@ -721,8 +723,8 @@ impl App {
                             }
                         }
                     }
-                    // Smooth 50 ms (~20 fps) while moving/changing, relaxing to 120 ms when idle.
-                    self.after(Tick::Liquid, if changed { 50 } else { 120 });
+                    // Balanced 100 ms (~10 fps) while moving/changing, relaxing to 350 ms when idle to save RAM/GPU/CPU.
+                    self.after(Tick::Liquid, if changed { 100 } else { 350 });
                 }
             }
             Tick::Wallpaper => {
@@ -1076,9 +1078,13 @@ impl App {
             }
             Msg::Stats(s, top) => {
                 st.cpu.push_back(s.cpu);
+                st.gpu.push_back(s.gpu);
                 st.traffic.push_back((s.down as f32, s.up as f32));
                 while st.cpu.len() > 60 {
                     st.cpu.pop_front();
+                }
+                while st.gpu.len() > 60 {
+                    st.gpu.pop_front();
                 }
                 while st.traffic.len() > 60 {
                     st.traffic.pop_front();
@@ -1805,7 +1811,7 @@ impl App {
                 self.st.screen_day = 0;
                 self.screen_time();
             }
-            What::Widget(Island::Memory | Island::Cpu | Island::Disk | Island::Network) => {
+            What::Widget(Island::Memory | Island::Cpu | Island::Gpu | Island::Disk | Island::Network) => {
                 self.st.top.clear();
                 self.later(Tick::Stats, 0);
             }
@@ -2198,9 +2204,11 @@ impl App {
                 self.wallpaper();
             }
             if now.look.liquid_on && !was.look.liquid_on {
-                self.later(Tick::Liquid, 50);
+                self.later(Tick::Liquid, 80);
             } else if !now.look.liquid_on && was.look.liquid_on {
                 self.cancel(Tick::Liquid);
+                self.gfx.trim();
+                util::give_back();
             }
             self.after(Tick::Restyle, 25);
         }

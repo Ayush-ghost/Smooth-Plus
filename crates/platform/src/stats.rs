@@ -25,6 +25,8 @@ pub struct Disk {
 pub struct Stats {
     /// 0–1.
     pub cpu: f32,
+    /// 0–1 (summed 3D GPU engine utilization via PDH; 0 when disabled).
+    pub gpu: f32,
     pub mem_used: u64,
     pub mem_total: u64,
     pub disks: Vec<Disk>,
@@ -45,10 +47,183 @@ pub struct Sampler {
     net: Option<(u64, u64, Instant)>,
     /// Idle time and clock of each drive, by its number.
     drives: HashMap<u32, (i64, i64)>,
+    /// Lazy PDH query for GPU utilization; closed immediately when GPU meter is turned off.
+    gpu: GpuSampler,
     /// `(creation_time, kernel + user)` per PID for `top()`.
     per_process: HashMap<u32, (u64, u64)>,
     process_total: u64,
     top_at: Option<Instant>,
+}
+
+const PDH_FMT_DOUBLE: u32 = 0x0000_0200;
+const PDH_MORE_DATA: u32 = 0x8000_07D2;
+const PDH_CSTATUS_VALID_DATA: u32 = 0;
+const PDH_CSTATUS_NEW_DATA: u32 = 1;
+
+#[repr(C)]
+struct PdhFmtCounterValue {
+    c_status: u32,
+    _pad: u32,
+    double_value: f64,
+}
+
+#[repr(C)]
+struct PdhFmtCounterValueItemW {
+    sz_name: *const u16,
+    fmt_value: PdhFmtCounterValue,
+}
+
+#[link(name = "pdh")]
+extern "system" {
+    fn PdhOpenQueryW(sz_data_source: *const u16, dw_user_data: usize, ph_query: *mut isize) -> u32;
+    fn PdhAddEnglishCounterW(h_query: isize, sz_full_counter_path: *const u16, dw_user_data: usize, ph_counter: *mut isize) -> u32;
+    fn PdhCollectQueryData(h_query: isize) -> u32;
+    fn PdhGetFormattedCounterArrayW(h_counter: isize, dw_format: u32, lpdw_buffer_size: *mut u32, lpdw_item_count: *mut u32, item_buffer: *mut u8) -> u32;
+    fn PdhCloseQuery(h_query: isize) -> u32;
+}
+
+#[derive(Default)]
+struct GpuSampler {
+    query: isize,
+    counter: isize,
+    primed: bool,
+    buf: Vec<u8>,
+}
+
+impl GpuSampler {
+    fn clear(&mut self) {
+        if self.query != 0 {
+            unsafe {
+                let _ = PdhCloseQuery(self.query);
+            }
+            self.query = 0;
+            self.counter = 0;
+            self.primed = false;
+        }
+        self.buf = Vec::new();
+    }
+
+    fn ensure(&mut self) -> bool {
+        if self.query != 0 {
+            return true;
+        }
+        unsafe {
+            let mut query = 0isize;
+            if PdhOpenQueryW(std::ptr::null(), 0, &mut query) != 0 {
+                return false;
+            }
+            let path: Vec<u16> = "\\GPU Engine(*engtype_3D)\\Utilization Percentage\0".encode_utf16().collect();
+            let mut counter = 0isize;
+            if PdhAddEnglishCounterW(query, path.as_ptr(), 0, &mut counter) != 0 {
+                let _ = PdhCloseQuery(query);
+                return false;
+            }
+            self.query = query;
+            self.counter = counter;
+            self.primed = false;
+            true
+        }
+    }
+
+    fn sample(&mut self) -> f32 {
+        if !self.ensure() {
+            return 0.0;
+        }
+        unsafe {
+            if PdhCollectQueryData(self.query) != 0 {
+                return 0.0;
+            }
+            if !self.primed {
+                self.primed = true;
+                return 0.0;
+            }
+            let (mut bytes, mut count) = (self.buf.len() as u32, 0u32);
+            let mut status = PdhGetFormattedCounterArrayW(self.counter, PDH_FMT_DOUBLE, &mut bytes, &mut count, self.buf.as_mut_ptr());
+            if status == PDH_MORE_DATA || bytes as usize > self.buf.len() {
+                if bytes == 0 {
+                    return 0.0;
+                }
+                self.buf.resize(bytes as usize, 0);
+                status = PdhGetFormattedCounterArrayW(self.counter, PDH_FMT_DOUBLE, &mut bytes, &mut count, self.buf.as_mut_ptr());
+            }
+            if status != 0 || count == 0 {
+                return 0.0;
+            }
+            let item_size = size_of::<PdhFmtCounterValueItemW>();
+            if (count as usize) * item_size > self.buf.len() {
+                return 0.0;
+            }
+            let items = self.buf.as_ptr() as *const PdhFmtCounterValueItemW;
+            let mut entries = Vec::with_capacity(count as usize);
+            for i in 0..count as usize {
+                let item = &*items.add(i);
+                let cs = item.fmt_value.c_status;
+                if cs != PDH_CSTATUS_VALID_DATA && cs != PDH_CSTATUS_NEW_DATA {
+                    continue;
+                }
+                let val = item.fmt_value.double_value;
+                if !val.is_finite() || val <= 0.0 {
+                    continue;
+                }
+                let name = if item.sz_name.is_null() {
+                    ""
+                } else {
+                    let mut len = 0usize;
+                    while len < 256 && *item.sz_name.add(len) != 0 {
+                        len += 1;
+                    }
+                    let slice = std::slice::from_raw_parts(item.sz_name, len);
+                    // Extract adapter LUID substring without allocating per item.
+                    entries.push((luid_key_utf16(slice), val));
+                    continue;
+                };
+                entries.push((luid_key(name), val));
+            }
+            sum_gpu_engines(&entries)
+        }
+    }
+}
+
+impl Drop for GpuSampler {
+    fn drop(&mut self) {
+        self.clear();
+    }
+}
+
+/// Extract a stable 64-bit hash of the `luid_0x..._0x..._` prefix from an instance name so dual-GPU
+/// laptops report the busiest adapter (matching Task Manager) instead of summing both past 100%.
+fn luid_key(name: &str) -> u64 {
+    let key = name.find("luid_").map(|i| {
+        let rest = &name[i..];
+        rest.find("_phys_").map_or(rest, |e| &rest[..e])
+    });
+    match key {
+        Some(s) => s.bytes().fold(0xcbf2_9ce4_8422_2325u64, |acc, b| (acc ^ b as u64).wrapping_mul(0x100_0000_01b3)),
+        None => 0,
+    }
+}
+
+fn luid_key_utf16(name: &[u16]) -> u64 {
+    let needle = [b'l' as u16, b'u' as u16, b'i' as u16, b'd' as u16, b'_' as u16];
+    let end = [b'_' as u16, b'p' as u16, b'h' as u16, b'y' as u16, b's' as u16, b'_' as u16];
+    let Some(start) = name.windows(needle.len()).position(|w| w == needle) else {
+        return 0;
+    };
+    let rest = &name[start..];
+    let slice = rest.windows(end.len()).position(|w| w == end).map_or(rest, |e| &rest[..e]);
+    slice.iter().fold(0xcbf2_9ce4_8422_2325u64, |acc, b| (acc ^ *b as u64).wrapping_mul(0x100_0000_01b3))
+}
+
+fn sum_gpu_engines(entries: &[(u64, f64)]) -> f32 {
+    if entries.is_empty() {
+        return 0.0;
+    }
+    let mut by_adapter: HashMap<u64, f64> = HashMap::new();
+    for &(adapter, val) in entries {
+        *by_adapter.entry(adapter).or_insert(0.0) += val;
+    }
+    let max_pct = by_adapter.values().copied().fold(0.0f64, f64::max);
+    (max_pct / 100.0).clamp(0.0, 1.0) as f32
 }
 
 fn ft(t: FILETIME) -> u64 {
@@ -64,7 +239,7 @@ fn cpu_times() -> (u64, u64) {
 }
 
 impl Sampler {
-    pub fn sample(&mut self, disks: bool, disk_activity: bool) -> Stats {
+    pub fn sample(&mut self, disks: bool, disk_activity: bool, want_gpu: bool) -> Stats {
         let (idle, total) = cpu_times();
         let (di, dt) = (idle.saturating_sub(self.cpu.0), total.saturating_sub(self.cpu.1));
         let first = self.cpu.1 == 0;
@@ -87,7 +262,13 @@ impl Sampler {
         } else {
             self.drives.clear();
         }
-        Stats { cpu: if first || dt == 0 { 0.0 } else { 1.0 - di as f32 / dt as f32 }, mem_used: m.ullTotalPhys - m.ullAvailPhys, mem_total: m.ullTotalPhys, disks: list, down, up }
+        let gpu = if want_gpu {
+            self.gpu.sample()
+        } else {
+            self.gpu.clear();
+            0.0
+        };
+        Stats { cpu: if first || dt == 0 { 0.0 } else { 1.0 - di as f32 / dt as f32 }, gpu, mem_used: m.ullTotalPhys - m.ullAvailPhys, mem_total: m.ullTotalPhys, disks: list, down, up }
     }
 
     /// Partitions of one drive share its activity, as in Task Manager.
@@ -261,8 +442,20 @@ mod tests {
     fn sample_skips_disks_and_clears_drive_history_when_unused() {
         let mut s = Sampler::default();
         s.drives.insert(0, (10, 20));
-        let out = s.sample(false, false);
+        let out = s.sample(false, false, false);
         assert!(out.disks.is_empty());
+        assert_eq!(out.gpu, 0.0);
         assert!(s.drives.is_empty());
+    }
+    #[test]
+    fn gpu_sum_picks_busiest_adapter_and_clamps() {
+        let a = luid_key("pid_100_luid_0x00000000_0x0000A1B2_phys_0_eng_0_engtype_3D");
+        let a2 = luid_key("pid_200_luid_0x00000000_0x0000A1B2_phys_0_eng_0_engtype_3D");
+        let b = luid_key("pid_300_luid_0x00000000_0x0000C3D4_phys_0_eng_0_engtype_3D");
+        assert_eq!(a, a2);
+        assert_ne!(a, b);
+        let pct = sum_gpu_engines(&[(a, 24.0), (a2, 16.0), (b, 55.0)]);
+        assert!((pct - 0.55).abs() < 1e-4);
+        assert_eq!(sum_gpu_engines(&[(a, 80.0), (a2, 40.0)]), 1.0);
     }
 }

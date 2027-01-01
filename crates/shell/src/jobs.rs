@@ -198,6 +198,7 @@ fn keep_picture(p: &Pixels, png: Option<&[u8]>, from: &str) -> Option<Copied> {
 pub struct StatsAsk {
     pub disks: bool,
     pub disk_activity: bool,
+    pub gpu: bool,
     pub top: Option<bool>,
 }
 
@@ -211,7 +212,7 @@ pub fn stats(link: &Link) -> Sender<StatsAsk> {
             while let Ok(next) = rx.try_recv() {
                 ask = next;
             }
-            let now = s.sample(ask.disks, ask.disk_activity);
+            let now = s.sample(ask.disks, ask.disk_activity, ask.gpu);
             let list = match ask.top {
                 Some(m) => Some(s.top(6, m)),
                 None => {
@@ -571,7 +572,7 @@ pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i
             return;
         }
         let mut next_cache = Vec::with_capacity(screens.len());
-        let div = if sharp { 2 } else { 10 };
+        let div = if sharp { 4 } else { 10 };
         let blurred = screens
             .into_iter()
             .map(|(id, x, y, w, h)| {

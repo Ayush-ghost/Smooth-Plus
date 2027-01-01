@@ -41,12 +41,35 @@ pub enum Backdrop {
 
 pub struct GlassStyle {
     pub backdrop: Backdrop,
+    /// Shared saturation-lifted brush for `Wallpaper` / `Strip` so every surface reuses one GPU effect.
+    wall_brush: Option<CompositionBrush>,
     pub shadow: CompositionNineGridBrush,
     pub shadow_reach: f32,
+    pub shadow_scale: f32,
+    pub shadow_strength: f32,
     /// Liquid Glass specular sheen and rim intensity (0.0 = off, 1.0 = full).
     pub liquid: f32,
     /// Adaptive contrast scrim behind text when the background fights the theme polarity.
     pub scrim: Color,
+}
+
+fn build_wall_brush(gfx: &Rc<Gfx>, backdrop: &Backdrop, liquid: f32) -> Option<CompositionBrush> {
+    let b = match backdrop {
+        Backdrop::Wallpaper(b) | Backdrop::Strip(b, ..) => b,
+        _ => return None,
+    };
+    if liquid <= 0.0 {
+        return Some(b.clone());
+    }
+    let c = &gfx.compositor;
+    let built = (|| -> Result<CompositionBrush> {
+        let src = CompositionEffectSourceParameter::Create(h!("wall"))?;
+        let fx = Effect::saturation(src.cast::<IGraphicsEffectSource>()?, 1.0 + 0.25 * liquid);
+        let brush = c.CreateEffectFactory(&fx)?.CreateBrush()?;
+        brush.SetSourceParameter(h!("wall"), b)?;
+        brush.cast()
+    })();
+    Some(built.unwrap_or_else(|_| b.clone()))
 }
 
 impl GlassStyle {
@@ -61,7 +84,16 @@ impl GlassStyle {
         let nine = gfx.compositor.CreateNineGridBrush()?;
         nine.SetInsets(inset)?;
         nine.SetSource(layer.brush())?;
-        Ok(GlassStyle { backdrop, shadow: nine, shadow_reach: reach, liquid: liquid.clamp(0.0, 1.0), scrim })
+        let liquid = liquid.clamp(0.0, 1.0);
+        let wall_brush = build_wall_brush(gfx, &backdrop, liquid);
+        Ok(GlassStyle { backdrop, wall_brush, shadow: nine, shadow_reach: reach, shadow_scale: scale, shadow_strength: strength, liquid, scrim })
+    }
+
+    /// Reuse the cached shadow GPU texture while swapping backdrop, liquid strength, or scrim.
+    pub fn with_backdrop(&self, gfx: &Rc<Gfx>, backdrop: Backdrop, liquid: f32, scrim: Color) -> GlassStyle {
+        let liquid = liquid.clamp(0.0, 1.0);
+        let wall_brush = build_wall_brush(gfx, &backdrop, liquid);
+        GlassStyle { backdrop, wall_brush, shadow: self.shadow.clone(), shadow_reach: self.shadow_reach, shadow_scale: self.shadow_scale, shadow_strength: self.shadow_strength, liquid, scrim }
     }
 }
 
@@ -238,20 +270,7 @@ impl Glass {
                 }
             }
             Backdrop::Wallpaper(b) | Backdrop::Strip(b, ..) => {
-                if s.liquid > 0.0 {
-                    let applied = (|| -> Result<()> {
-                        let src = CompositionEffectSourceParameter::Create(h!("wall"))?;
-                        let fx = Effect::saturation(src.cast::<IGraphicsEffectSource>()?, 1.0 + 0.25 * s.liquid);
-                        let brush = c.CreateEffectFactory(&fx)?.CreateBrush()?;
-                        brush.SetSourceParameter(h!("wall"), b)?;
-                        self.backdrop.SetBrush(&brush)
-                    })();
-                    if applied.is_err() {
-                        self.backdrop.SetBrush(b)?;
-                    }
-                } else {
-                    self.backdrop.SetBrush(b)?;
-                }
+                self.backdrop.SetBrush(s.wall_brush.as_ref().unwrap_or(b))?;
             }
             Backdrop::Solid => self.backdrop.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid))?)?,
         }
