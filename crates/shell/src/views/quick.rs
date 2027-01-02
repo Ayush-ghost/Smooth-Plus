@@ -427,7 +427,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 let act = if d.connected { Act::BluetoothDisconnect(d.ids.clone(), d.name.clone()) } else { Act::BluetoothConnect(d.ids.clone(), d.name.clone()) };
                 ui.spot(main, &d.name, 12.0, act).role = Role::Radio(d.connected);
                 let mut r = main.inset(12.0, 0.0);
-                ui.p.icon(g::BLUETOOTH, r.cut_left(20.0), 15.0, if d.connected { c.accent } else { c.dim });
+                super::bar::draw_bt_icon(ui.p, r.cut_left(20.0), 15.0, if d.connected { c.accent } else { c.dim }, super::bar::bt_device_icon(st, &d.name, d.cod));
                 r.cut_left(12.0);
                 if let Some(b) = d.battery {
                     ui.right(&smooth_core::i18n::percent(b), r.cut_right(44.0), 12.5, 600, c.dim);

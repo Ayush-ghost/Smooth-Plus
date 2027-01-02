@@ -35,7 +35,8 @@ Built on top of [fursonek/smooth](https://github.com/fursonek/smooth) (GPL-3.0),
 
 - **Windows 10 & 11 Standalone Support** — Statically linked CRT (`+crt-static`) removes the `VCRUNTIME140.dll` and `api-ms-win-crt-*.dll` dependencies completely. No Visual C++ Redistributable required — just download and run on Windows 10 or Windows 11. Automatically falls back from *Live* glass to *Wallpaper* glass on Windows 10.
 - **Instant Brightness Pill Slider (Sleep/Lid-Close Resilient)** — Adjusting brightness (via slider or laptop brightness keys) shows a clean sun + slider pill and hides the native Windows 11 brightness pill with zero overlap or flash (`60 ms` burst polling, `1500 ms` matching window, `HIDE_BUBBLE_FAST` hook-thread hiding, and `EVENT_OBJECT_UNCLOAKED`). Automatically recovers after sleep, hibernate, or laptop lid close/reopen.
-- **Bluetooth Device Controls & Battery** — Click any Bluetooth device row to **connect** or **disconnect** (audio devices via native `KSPROPSETID_BtAudio` + WinRT fallback), click the **trash icon** to unpair/remove it, see connected device names with battery percentage (e.g., `Headphones · 80%`), and view **Not connected** for disconnected devices.
+- **Bluetooth Battery Pill & Custom Device Logos** — Automatically pops up on the **left side** of the bar whenever any Bluetooth device connects, showing its battery `%` (with low-battery warning colors) and an auto-detected device logo (**Headphones**, custom vector **Earbuds** silhouette, **Speaker**, **Mouse**, **Keyboard**, **Controller**, **Phone**, **Watch**, **Laptop**, or **Bluetooth**). Click the pill to open a popup with a **manual icon picker**, automatically **remembers every connected device and its type** in `config.toml`, refreshes every `15 s` while Bluetooth is on, and includes an **On / Off toggle** in *Settings → Bar → Islands → Bluetooth battery pill*.
+- **Bluetooth Device Controls & Battery** — Click any Bluetooth device row to **connect** or **disconnect** (audio devices via native `KSPROPSETID_BtAudio` + WinRT fallback), click the **trash icon** to unpair/remove it, see matching device icons with battery percentage (e.g., `Headphones · 80%`), and view **Not connected** for disconnected devices.
 - **Dynamic Edge Glow & Wallpaper Auto-Refresh ([PR #953](https://github.com/fursonek/smooth/pull/953))** — The taskbar accent and bottom-edge opening glow update automatically whenever your wallpaper or theme color changes, using a start/middle/end content hash, `ImmersiveColorSet` broadcasts, and delayed follow-up refresh ticks.
 - **Solid Blue Weather Cloud** — White `☁️` / `🌫️` weather icons are replaced with a crisp solid filled sky-blue vector cloud (`#3BA6FF`) in both the taskbar weather pill and the Weather tab.
 - **Blur Toggle & Live Intensity Slider** (*Settings → Appearance → Glass*) — Turn wallpaper blur **On/Off** and drag the **Blur intensity** slider (`0`–`30 px`) in real time. Turning Blur **On** automatically switches **Background** to **Wallpaper** and sets **Tint** to **0** (`0.0`–`0.95` range) and turns off *Liquid glass*.
@@ -63,7 +64,7 @@ Built on top of [fursonek/smooth](https://github.com/fursonek/smooth) (GPL-3.0),
 
 ## Core Features
 
-- **Floating Glass Islands** — Separate, reorderable islands for apps, clock/weather, CPU, GPU, memory, disks, network, GitHub activity, screen time, wallpaper, and tray icons.
+- **Floating Glass Islands** — Separate, reorderable islands for apps, clock/weather, CPU, GPU, memory, disks, network, Bluetooth battery pill, GitHub activity, screen time, wallpaper, and tray icons.
 - **Dynamic Center Pill** — Shows live media playback with sound wave, timers, focus mode, upcoming calendar events, login codes, microphone/camera indicators, and notifications.
 - **Native Performance** — Single standalone Rust executable rendered with the native Windows compositor. No Electron, no browser engine, no background service, no account, and no telemetry.
 - **Built-in Utilities** — Start & search menu, live `Alt+Tab` window switcher, quick settings, clipboard history (`Win+V`), and drag-and-drop screenshot shelf.
@@ -88,7 +89,7 @@ Built on top of [fursonek/smooth](https://github.com/fursonek/smooth) (GPL-3.0),
 - **Reduced idle stats polling (`2s` → `3s`)** — ~33% fewer background CPU wakeups on the idle bar (open widget panels stay at `1s`).
 - **Cached downscaled wallpaper sources (`1/10` blur scale, `1/4` Liquid Glass fallback)** — dragging the Blur intensity slider skips re-decoding full wallpaper images from disk, uses ~36% fewer blur pixels, and frees the cache when *Wallpaper* glass is off.
 - **Reused Liquid Glass capture & shared GPU brushes** — eliminates per-frame `8 MB` GDI/Vec allocations, reuses the cached shadow `NineGridBrush` and a single shared saturation `CompositionBrush` per style, splits bar (`1/2`-scale) vs panel (`1/4`-scale, in-place blur) captures, relaxes polling to `100 ms / 350 ms`, and trims D3D resources when panels close or Liquid Glass turns off.
-- **Standalone static-CRT release build** — compiled with fat LTO, `opt-level = "s"`, `codegen-units = 1`, stripped symbols, and `+crt-static` (`~4.41 MB`, zero VC++ runtime DLLs required).
+- **Standalone static-CRT release build** — compiled with fat LTO, `opt-level = "s"`, `codegen-units = 1`, stripped symbols, and `+crt-static` (`~4.46 MB`, zero VC++ runtime DLLs required).
 
 ---
 

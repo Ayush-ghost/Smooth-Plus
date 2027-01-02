@@ -39,6 +39,7 @@ pub enum Tick {
     Minute,
     Second,
     Stats,
+    Bluetooth,
     /// Something the pill shows has run out.
     Pill,
     Windows,
@@ -520,6 +521,12 @@ impl App {
         } else if !stats {
             self.cancel(Tick::Stats);
         }
+        let bt_poll = self.visible && !self.game && self.st.cfg.bar.bt_pill && self.st.net.bluetooth == Some(true);
+        if bt_poll && !self.waiting(Tick::Bluetooth) {
+            self.after(Tick::Bluetooth, 15_000);
+        } else if !bt_poll {
+            self.cancel(Tick::Bluetooth);
+        }
         // The second hand: a running timer, or a song that is being looked at.
         let home = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home);
         let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
@@ -570,6 +577,12 @@ impl App {
                     self.timer_done();
                 }
                 self.dirty |= topic::TIMER | if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home) { topic::MEDIA } else { 0 };
+            }
+            Tick::Bluetooth => {
+                if self.st.cfg.bar.bt_pill && self.st.net.bluetooth == Some(true) {
+                    let _ = self.to.net.send(os::net::Cmd::Devices);
+                    self.after(Tick::Bluetooth, 15_000);
+                }
             }
             Tick::Stats => {
                 let widget = match self.shown.panel.as_ref().map(|p| &p.what) {
@@ -1011,9 +1024,22 @@ impl App {
                 }
             }
             Msg::Net(n) => {
+                // Remember every connected Bluetooth device and its detected type in config.toml.
+                let mut remembered = false;
+                for d in n.devices.iter().filter(|d| d.connected && !d.name.trim().is_empty()) {
+                    if st.cfg.bar.bt_icon_for(&d.name).is_none() {
+                        let detected = smooth_core::config::BtIcon::detect(&d.name, d.cod);
+                        st.cfg.bar.set_bt_icon(&d.name, detected);
+                        remembered = true;
+                    }
+                }
                 if st.net != n {
                     st.net = n;
                     self.dirty |= topic::NET;
+                }
+                if remembered {
+                    self.unsaved.config = true;
+                    self.after(Tick::Save, 400);
                 }
             }
             Msg::Screens(v) => {
@@ -1815,6 +1841,9 @@ impl App {
                 self.st.top.clear();
                 self.later(Tick::Stats, 0);
             }
+            What::Widget(Island::Bluetooth) => {
+                let _ = self.to.net.send(os::net::Cmd::Devices);
+            }
             What::Settings(_) => {
                 let c = &self.st.cfg;
                 for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github)] {
@@ -2257,6 +2286,13 @@ impl App {
         if was.feeds.github != now.feeds.github {
             self.st.github.clear();
             self.later(Tick::Github, 0);
+        }
+        if was.bar.bt_pill != now.bar.bt_pill {
+            if now.bar.bt_pill {
+                let _ = self.to.net.send(os::net::Cmd::Devices);
+            } else if self.panel() == Some(&What::Widget(Island::Bluetooth)) {
+                self.close(false);
+            }
         }
         if was.bar.pins != now.bar.pins || was.bar.hidden_apps != now.bar.hidden_apps {
             self.windows();

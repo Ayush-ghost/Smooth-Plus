@@ -29,6 +29,10 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Widget(i) => match i {
             Island::Memory | Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
             Island::Gpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 26.0),
+            Island::Bluetooth => {
+                let n = st.net.devices.iter().filter(|d| d.connected).count().max(1);
+                (384.0, (PAD * 2.0 + 30.0 + n as f32 * 96.0 + 44.0).min(max))
+            }
             Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
             Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) - 10.0 }).min(max).min(620.0)),
@@ -104,6 +108,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
             ui.p.chart(r, &h, 2.0, load_color(&c, st.stats.gpu), true);
             ui.text("Toggle in Settings \u{2192} Bar \u{2192} Islands", a, 11.5, 400, c.dim);
         }
+        Island::Bluetooth => bluetooth(ui, a),
         Island::Network => {
             title(ui, &mut a, tr("Network"), if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name });
             let r = a.cut_top(138.0);
@@ -195,6 +200,83 @@ fn share(v: f32) -> String {
     let s = if p < 9.95 { format!("{p:.1}") } else { format!("{p:.0}") };
     smooth_core::i18n::percent(if smooth_core::i18n::decimal_comma() { s.replace('.', ",") } else { s })
 }
+fn bluetooth(ui: &mut Ui, mut a: Rect) {
+    use smooth_core::config::BtIcon;
+    let (st, c) = (ui.st, ui.c);
+    let connected: Vec<_> = st.net.devices.iter().filter(|d| d.connected).collect();
+    title(ui, &mut a, "Bluetooth", &format!("{} connected", connected.len()));
+    if connected.is_empty() {
+        ui.text("No Bluetooth devices connected", a.cut_top(50.0), 13.0, 400, c.dim);
+    } else {
+        for d in connected {
+            let mut card = a.cut_top(88.0);
+            a.cut_top(8.0);
+            ui.card(card);
+            card = card.inset(12.0, 10.0);
+            let mut head = card.cut_top(30.0);
+            let cur_manual = st.cfg.bar.bt_icon_for(&d.name).unwrap_or(BtIcon::Auto);
+            let resolved = BtIcon::resolve(Some(cur_manual), &d.name, d.cod);
+            let icon_col = match d.battery {
+                Some(b) if b <= 15 => c.bad,
+                Some(b) if b <= 25 => c.warn,
+                _ => c.accent,
+            };
+            super::bar::draw_bt_icon(ui.p, head.cut_left(24.0), 17.0, icon_col, resolved);
+            head.cut_left(6.0);
+            if let Some(b) = d.battery {
+                let bcol = if b <= 15 {
+                    c.bad
+                } else if b <= 25 {
+                    c.warn
+                } else {
+                    c.text
+                };
+                ui.right(&smooth_core::i18n::percent(b), head.cut_right(48.0), 14.0, 600, bcol);
+            } else {
+                ui.right("No %", head.cut_right(44.0), 11.5, 400, c.faint);
+            }
+            ui.right(resolved.name(), head.cut_right(ui.p.measure(resolved.name(), 11.0, 400) + 10.0), 11.0, 400, c.dim);
+            ui.text(&d.name, head, 13.5, 600, c.text);
+            if let Some(b) = d.battery {
+                let bar_r = card.cut_top(4.0);
+                let fill_col = if b <= 15 {
+                    c.bad
+                } else if b <= 25 {
+                    c.warn
+                } else {
+                    c.accent
+                };
+                ui.p.fill(bar_r, 2.0, c.track);
+                ui.p.fill(rect(bar_r.x, bar_r.y, bar_r.w * (b.min(100) as f32 / 100.0), bar_r.h), 2.0, fill_col);
+                card.cut_top(4.0);
+            } else {
+                card.cut_top(6.0);
+            }
+            // Manual icon picker row: Auto + all device icons.
+            let cols = card.columns(BtIcon::MANUAL.len(), 2.0);
+            for (slot, icon) in cols.into_iter().zip(BtIcon::MANUAL.iter().copied()) {
+                let active = cur_manual == icon;
+                let btn = slot.center(slot.w.min(28.0), 26.0);
+                ui.p.fill(btn, 7.0, if active { c.accent.alpha(0.24) } else { c.track.alpha(0.55) });
+                if icon == BtIcon::Auto {
+                    ui.center("A", btn, 11.0, if active { 700 } else { 500 }, if active { c.accent } else { c.dim });
+                } else {
+                    super::bar::draw_bt_icon(ui.p, btn, 13.0, if active { c.accent } else { c.dim }, icon);
+                }
+                let dev_name = d.name.clone();
+                let label = format!("{} icon: {}", d.name, icon.name());
+                let s = ui.spot(btn, &label, 7.0, Act::Set(std::rc::Rc::new(move |cfg| cfg.bar.set_bt_icon(&dev_name, icon))));
+                s.tip = Some(icon.name().to_string());
+                s.role = Role::Radio(active);
+            }
+        }
+    }
+    let foot = a.cut_top(34.0);
+    let cols = foot.columns(2, 8.0);
+    ui.button(cols[0], Some(g::BLUETOOTH), tr("Devices"), Kind::Normal, Act::Open(What::Quick(Quick::Bluetooth)));
+    ui.button(cols[1], Some(g::HIDE), "Hide pill", Kind::Normal, Act::Set(std::rc::Rc::new(|cfg| cfg.bar.bt_pill = false)));
+}
+
 fn top(ui: &mut Ui, mut a: Rect, memory: bool) {
     let (st, c) = (ui.st, ui.c);
     ui.text(if memory { tr("Takes the most memory") } else { tr("Works the hardest") }, a.cut_top(28.0), 12.5, 600, c.dim);

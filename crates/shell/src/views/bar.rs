@@ -5,7 +5,7 @@ use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::agents::Phase;
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, Count, Detail, DiskShows, Island};
+use smooth_core::config::{Ai, BtIcon, Count, Detail, DiskShows, Island};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, span, tr, weekday_short};
@@ -102,6 +102,10 @@ fn detail(st: &State, i: Island) -> String {
             what + &all.join(", ")
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
+        Island::Bluetooth => {
+            let names: Vec<String> = st.net.devices.iter().filter(|d| d.connected).map(|d| d.label()).collect();
+            names.join(", ")
+        }
         _ => String::new(),
     }
 }
@@ -140,6 +144,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
+        Island::Bluetooth => w("Bluetooth"),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
         Island::Status | Island::Apps | Island::Tray => None,
     }
@@ -278,6 +283,88 @@ fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
     f.gap(5.0);
 }
 
+pub fn bt_glyph(icon: BtIcon) -> char {
+    match icon {
+        BtIcon::Headphones => g::HEADPHONES,
+        BtIcon::Earbuds => g::EARBUDS,
+        BtIcon::Speaker => g::SPEAKER,
+        BtIcon::Mouse => g::MOUSE,
+        BtIcon::Keyboard => g::KEYBOARD,
+        BtIcon::Controller => g::CONTROLLER,
+        BtIcon::Phone => g::PHONE,
+        BtIcon::Watch => g::WATCH,
+        BtIcon::Laptop => g::LAPTOP,
+        BtIcon::Auto | BtIcon::Bluetooth => g::BLUETOOTH,
+    }
+}
+
+pub fn bt_device_icon(st: &State, name: &str, cod: u32) -> BtIcon {
+    BtIcon::resolve(st.cfg.bar.bt_icon_for(name), name, cod)
+}
+
+/// Draw any Bluetooth device icon, using the custom vector pair-of-earbuds logo for `BtIcon::Earbuds`.
+pub fn draw_bt_icon(p: &smooth_compose::Painter, r: Rect, size: f32, col: Color, icon: BtIcon) {
+    if icon == BtIcon::Earbuds {
+        p.earbuds(r, size * 1.18, col);
+    } else {
+        p.icon(bt_glyph(icon), r, size, col);
+    }
+}
+
+fn bt_short_name(name: &str) -> String {
+    let first = name.split_whitespace().next().unwrap_or(name);
+    let mut s: String = first.chars().take(10).collect();
+    if first.chars().count() > 10 {
+        s.push('…');
+    }
+    s
+}
+
+fn bluetooth_pill(f: &mut Flow, st: &State) {
+    if !st.cfg.bar.bt_pill || st.net.bluetooth != Some(true) {
+        return;
+    }
+    let connected: Vec<_> = st.net.devices.iter().filter(|d| d.connected).collect();
+    if connected.is_empty() {
+        return;
+    }
+    let c = f.c;
+    f.gap(11.0);
+    for (idx, d) in connected.iter().take(3).enumerate() {
+        if idx > 0 {
+            f.gap(8.0);
+            f.add(1.0, |ui, r| ui.p.fill(rect(r.x, r.cy() - 7.0, 1.0, 14.0), 0.5, c.faint));
+            f.gap(8.0);
+        }
+        let icon = bt_device_icon(st, &d.name, d.cod);
+        let icon_col = match d.battery {
+            Some(b) if b <= 15 => c.bad,
+            Some(b) if b <= 25 => c.warn,
+            _ => c.accent,
+        };
+        f.add(18.0, |ui, r| draw_bt_icon(ui.p, r, 15.0, icon_col, icon));
+        f.gap(5.0);
+        match d.battery {
+            Some(b) => {
+                let col = if b <= 15 {
+                    c.bad
+                } else if b <= 25 {
+                    c.warn
+                } else {
+                    c.text
+                };
+                f.sized(&smooth_core::i18n::percent(b), "88%", 12.5, 600, col);
+            }
+            None => f.text(&bt_short_name(&d.name), 12.0, 500, c.text),
+        }
+    }
+    if connected.len() > 3 {
+        f.gap(6.0);
+        f.text(&format!("+{}", connected.len() - 3), 12.0, 600, c.dim);
+    }
+    f.gap(11.0);
+}
+
 fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     let c = f.c;
     let day = Date::of(st.now);
@@ -285,6 +372,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Pill => return pill(f, st),
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),
+        Island::Bluetooth => return bluetooth_pill(f, st),
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
         Island::Status => {
             f.gap(6.0);

@@ -29,6 +29,8 @@ pub struct Bluetooth {
     pub name: String,
     pub connected: bool,
     pub battery: Option<u8>,
+    /// Classic Bluetooth Class of Device raw value (0 when unavailable / LE-only).
+    pub cod: u32,
 }
 impl Bluetooth {
     /// Device name, with battery percentage when Windows reports it.
@@ -311,7 +313,7 @@ fn paired() -> Vec<Bluetooth> {
             .filter_map(|d| {
                 let on = d.Properties().ok()?.Lookup(CONNECTED).ok().and_then(|v| v.cast::<windows::Foundation::IReference<bool>>().ok()?.Value().ok()).unwrap_or(false);
                 let id = d.Id().ok()?.to_string();
-                Some(Bluetooth { ids: vec![id], name: d.Name().ok()?.to_string(), connected: on, battery: None })
+                Some(Bluetooth { ids: vec![id], name: d.Name().ok()?.to_string(), connected: on, battery: None, cod: 0 })
             })
             .collect())
     };
@@ -327,6 +329,19 @@ fn paired() -> Vec<Bluetooth> {
                 }
             }
             None => out.push(d),
+        }
+    }
+    // Read Class of Device only for connected classic devices (fast, helps pick accurate icon).
+    for d in out.iter_mut().filter(|d| d.connected) {
+        for id in &d.ids {
+            if let Ok(bt) = BluetoothDevice::FromIdAsync(&HSTRING::from(id)).and_then(|a| a.join()) {
+                if let Ok(cod) = bt.ClassOfDevice().and_then(|c| c.RawValue()) {
+                    if cod != 0 {
+                        d.cod = cod;
+                        break;
+                    }
+                }
+            }
         }
     }
     // Battery levels hang on a driver-level device with a similar name.
@@ -466,8 +481,9 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
         for kind in [RadioKind::WiFi, RadioKind::Bluetooth] {
             if let Some(r) = radio(kind) {
                 let send = own.clone();
+                let is_bt = kind == RadioKind::Bluetooth;
                 let _ = r.StateChanged(&windows::Foundation::TypedEventHandler::new(move |_, _| {
-                    let _ = send.send(Cmd::Refresh);
+                    let _ = send.send(if is_bt { Cmd::Devices } else { Cmd::Refresh });
                     Ok(())
                 }));
                 // Keep it: the event dies with the object.

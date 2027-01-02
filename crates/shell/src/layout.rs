@@ -16,11 +16,15 @@ pub const STRIP: f32 = bar::PILL_H + MARGIN * 2.0 - 4.0;
 /// Places in units of the interface, on a screen of `w`×`h` such units. Fills in `ctx.apps`.
 /// `grown`: an island that has turned into a panel of that size; the others make room for it.
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
-    let order = &st.cfg.bar.order;
+    let mut order = st.cfg.bar.order.clone();
+    // Auto-place Bluetooth battery pill on the left side when enabled (even for older configs).
+    if st.cfg.bar.bt_pill && !order.contains(&Island::Bluetooth) {
+        order.insert(0, Island::Bluetooth);
+    }
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
     let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
-    // Keep the user's position in the order even when all favourite apps are closed.
-    items.retain(|i| i.kind != Island::Tray || i.w > 0.0);
+    // Keep the user's position in the order even when all favourite apps are closed or BT disconnected.
+    items.retain(|i| !matches!(i.kind, Island::Tray | Island::Bluetooth) || i.w > 0.0);
     // The apps take what the others leave.
     let n = st.tasks_on(ctx.monitor).len();
     loop {

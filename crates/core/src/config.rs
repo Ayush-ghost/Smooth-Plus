@@ -50,6 +50,98 @@ choice!(
     DiskShows { Free, Activity }
 );
 choice!(Glass { Live, Wallpaper, Solid });
+choice!(
+    /// Icon shown for a Bluetooth device on the battery pill and Bluetooth list.
+    BtIcon { Auto, Headphones, Earbuds, Speaker, Mouse, Keyboard, Controller, Phone, Watch, Laptop, Bluetooth }
+);
+
+impl BtIcon {
+    /// Manual icon choices shown in the Bluetooth device picker (Auto plus every specific device icon).
+    pub const MANUAL: &'static [BtIcon] =
+        &[BtIcon::Auto, BtIcon::Headphones, BtIcon::Earbuds, BtIcon::Speaker, BtIcon::Mouse, BtIcon::Keyboard, BtIcon::Controller, BtIcon::Phone, BtIcon::Watch, BtIcon::Laptop, BtIcon::Bluetooth];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            BtIcon::Auto => "Auto",
+            BtIcon::Headphones => "Headphones",
+            BtIcon::Earbuds => "Earbuds",
+            BtIcon::Speaker => "Speaker",
+            BtIcon::Mouse => "Mouse",
+            BtIcon::Keyboard => "Keyboard",
+            BtIcon::Controller => "Controller",
+            BtIcon::Phone => "Phone",
+            BtIcon::Watch => "Watch",
+            BtIcon::Laptop => "Laptop",
+            BtIcon::Bluetooth => "Bluetooth",
+        }
+    }
+
+    /// Detect the best icon from a Bluetooth Class of Device (`cod`) and device name.
+    pub fn detect(name: &str, cod: u32) -> BtIcon {
+        let low = name.to_lowercase();
+        let has = |words: &[&str]| words.iter().any(|w| low.contains(w));
+        // Name heuristics first so branded earbuds/mice with generic CoD get the right logo.
+        if has(&["airpod", "earpod", "earbud", "buds", "tws", "airdopes", "freebuds", "wf-", "encos", "ear (", "buds+", "nothing ear"]) {
+            return BtIcon::Earbuds;
+        }
+        if has(&["headphone", "headset", "wh-", "quietcomfort", "qc35", "qc45", "sennheiser", "rockerz", "over-ear", "studio3"]) {
+            return BtIcon::Headphones;
+        }
+        if has(&["speaker", "soundbar", "echo", "megaboom", "marshall", "jbl flip", "jbl charge", "jbl go", "stone ", "boombox"]) {
+            return BtIcon::Speaker;
+        }
+        if has(&["mouse", "mx master", "mx anywhere", "deathadder", "basilisk", "g304", "g305", "viper", "trackpad"]) {
+            return BtIcon::Mouse;
+        }
+        if has(&["keyboard", "keychron", "k380", "k480", "mx keys", "blackwidow"]) {
+            return BtIcon::Keyboard;
+        }
+        if has(&["controller", "xbox", "dualsense", "dualshock", "joy-con", "gamepad", "8bitdo", "pro controller"]) {
+            return BtIcon::Controller;
+        }
+        if has(&["iphone", "pixel", "galaxy", "oneplus", "redmi", "xiaomi", "poco", "phone", "android", "samsung"]) {
+            return BtIcon::Phone;
+        }
+        if has(&["watch", "fitbit", "garmin", "amazfit", "mi band", "smartband"]) {
+            return BtIcon::Watch;
+        }
+        if has(&["macbook", "laptop", "thinkpad", "surface", "ipad", "tablet"]) {
+            return BtIcon::Laptop;
+        }
+        // Fallback to classic Bluetooth Class of Device major/minor bits.
+        let major = (cod >> 8) & 0x1F;
+        let minor = (cod >> 2) & 0x3F;
+        match major {
+            0x01 => BtIcon::Laptop,
+            0x02 => BtIcon::Phone,
+            0x04 => match minor {
+                0x01 | 0x02 | 0x06 => BtIcon::Headphones,
+                0x05 | 0x08 | 0x09 | 0x0A => BtIcon::Speaker,
+                _ => BtIcon::Headphones,
+            },
+            0x05 => {
+                if (minor & 0x20) != 0 {
+                    BtIcon::Mouse
+                } else if (minor & 0x10) != 0 {
+                    BtIcon::Keyboard
+                } else if matches!(minor & 0x0F, 0x01 | 0x02) {
+                    BtIcon::Controller
+                } else {
+                    BtIcon::Bluetooth
+                }
+            }
+            0x07 => BtIcon::Watch,
+            _ => BtIcon::Bluetooth,
+        }
+    }
+
+    pub fn resolve(manual: Option<BtIcon>, name: &str, cod: u32) -> BtIcon {
+        match manual {
+            Some(BtIcon::Auto) | None => Self::detect(name, cod),
+            Some(other) => other,
+        }
+    }
+}
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
@@ -104,6 +196,7 @@ pub enum Island {
     Github,
     ScreenTime,
     Wallpaper,
+    Bluetooth,
     Tray,
     ShowDesktop,
 }
@@ -113,6 +206,7 @@ impl Island {
         Island::Status,
         Island::Pill,
         Island::Apps,
+        Island::Bluetooth,
         Island::Memory,
         Island::Cpu,
         Island::Gpu,
@@ -216,9 +310,24 @@ pub struct Bar {
     pub start_pins: Option<Vec<String>>,
     /// Persistent notification icon identities, in the order they were pinned.
     pub tray_pins: Vec<String>,
+    /// Auto-show the Bluetooth battery pill on the left side when any Bluetooth device connects.
+    pub bt_pill: bool,
+    /// Manual Bluetooth device icon overrides, keyed by lowercased device name.
+    pub bt_icons: BTreeMap<String, BtIcon>,
 }
 
 impl Bar {
+    pub fn bt_icon_for(&self, name: &str) -> Option<BtIcon> {
+        self.bt_icons.get(&name.trim().to_lowercase()).copied()
+    }
+    pub fn set_bt_icon(&mut self, name: &str, icon: BtIcon) {
+        let key = name.trim().to_lowercase();
+        if icon == BtIcon::Auto {
+            self.bt_icons.remove(&key);
+        } else {
+            self.bt_icons.insert(key, icon);
+        }
+    }
     pub fn toggle_tray_pin(&mut self, key: &str) {
         if self.tray_pins.iter().any(|k| k == key) {
             self.tray_pins.retain(|k| k != key);
@@ -375,7 +484,7 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
-            order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
+            order: vec![Bluetooth, Disk, Memory, Cpu, Status, Pill, Apps, Ai],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
@@ -391,6 +500,8 @@ impl Default for Bar {
             icons: BTreeMap::new(),
             start_pins: None,
             tray_pins: vec![],
+            bt_pill: true,
+            bt_icons: BTreeMap::new(),
         }
     }
 }
@@ -543,6 +654,21 @@ mod tests {
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
 
+    #[test]
+    fn bt_icon_detects_devices_and_respects_manual_override() {
+        assert_eq!(BtIcon::detect("Galaxy Buds2 Pro", 0), BtIcon::Earbuds);
+        assert_eq!(BtIcon::detect("Sony WH-1000XM5", 0), BtIcon::Headphones);
+        assert_eq!(BtIcon::detect("MX Master 3S", 0), BtIcon::Mouse);
+        assert_eq!(BtIcon::detect("Keychron K2 Keyboard", 0), BtIcon::Keyboard);
+        assert_eq!(BtIcon::detect("Xbox Wireless Controller", 0), BtIcon::Controller);
+        assert_eq!(BtIcon::detect("JBL Charge 5", 0), BtIcon::Speaker);
+        // Class of Device fallback (Major 0x05 Peripheral, Minor 0x20 Mouse).
+        assert_eq!(BtIcon::detect("HID Device", (0x05 << 8) | (0x20 << 2)), BtIcon::Mouse);
+        assert_eq!(BtIcon::detect("Unknown Gadget", 0), BtIcon::Bluetooth);
+        // Manual override wins over auto-detection.
+        assert_eq!(BtIcon::resolve(Some(BtIcon::Speaker), "Sony WH-1000XM5", 0), BtIcon::Speaker);
+        assert_eq!(BtIcon::resolve(Some(BtIcon::Auto), "Sony WH-1000XM5", 0), BtIcon::Headphones);
+    }
     #[test]
     fn tray_pins_keep_their_order_and_their_place_on_the_bar() {
         let mut c = Config::parse("[bar]\norder = [\"status\", \"pill\", \"apps\"]");

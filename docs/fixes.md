@@ -25,6 +25,7 @@ A short log of bugs and issues fixed in **Smooth+** (maintained by **Ayush Sharm
 - **Live glass rendering solid black on some GPUs:** Defaulted *Blur* On to switch background to *Wallpaper* with `tint = 0.0` (range `0.0`–`0.95`).
 
 ### Bluetooth Controls
+- **Bluetooth battery pill with custom Earbuds logo & remembered devices (`Island::Bluetooth`):** Added an auto-showing left-side pill whenever Bluetooth devices connect (with `15 s` battery polling while Bluetooth is on, low-battery warning colors, and **On / Off toggle** in *Settings → Bar → Islands → Bluetooth battery pill*). Auto-detects 10 device types using name heuristics + classic Class of Device (`cod`), draws a custom transparent-cutout Direct2D vector **pair of earbuds** (`Painter::earbuds`), provides a clickable manual icon picker in the popup, and automatically remembers every connected device and its type in `config.toml` (`[bar.bt_icons]`).
 - **Devices not clickable & no delete option:** Enabled click-to-connect / disconnect (`KSPROPSETID_BtAudio` + WinRT fallback), added a trash icon to unpair/remove devices, and showed connected device names with battery percentage.
 - **Confusing "Paired" status text:** Changed disconnected Bluetooth device status label from **Paired** to **Not connected**.
 

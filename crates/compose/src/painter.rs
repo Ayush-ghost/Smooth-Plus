@@ -377,6 +377,59 @@ impl<'a> Painter<'a> {
     pub fn height(&self, s: &str, size: f32, weight: u16, w: f32) -> f32 {
         self.gfx.shared.measure(s, size, weight, Some(w)).1
     }
+    /// Draw a crisp AirPods-style pair of wireless earbuds centered in `a` with true transparent cutouts.
+    pub fn earbuds(&self, a: Rect, size: f32, col: Color) {
+        if col.a <= 0.0 || size <= 0.0 || !self.sees(a) {
+            return;
+        }
+        let Some(brush) = self.brush(col) else { return };
+        let (cx, cy) = (a.cx(), a.cy());
+        let rot = |dx: f32, dy: f32, deg: f32| {
+            let (s, co) = deg.to_radians().sin_cos();
+            Matrix3x2 { M11: co, M12: s, M21: -s, M22: co, M31: cx + dx * size, M32: cy + dy * size }
+        };
+        unsafe {
+            let f = &self.gfx.factory;
+            let combine = |a: &ID2D1Geometry, b: &ID2D1Geometry, mode: D2D1_COMBINE_MODE| -> Option<ID2D1PathGeometry1> {
+                let out = f.CreatePathGeometry().ok()?;
+                let sink = out.Open().ok()?;
+                let ok = a.CombineWithGeometry(b, mode, None, 0.05, &sink).is_ok();
+                let _ = sink.Close();
+                ok.then_some(out)
+            };
+            let rrect = |x0: f32, y0: f32, x1: f32, y1: f32, q: f32| -> Option<ID2D1Geometry> {
+                let rr = D2D1_ROUNDED_RECT { rect: D2D_RECT_F { left: cx + x0 * size, top: cy + y0 * size, right: cx + x1 * size, bottom: cy + y1 * size }, radiusX: q * size, radiusY: q * size };
+                f.CreateRoundedRectangleGeometry(&rr).ok()?.cast().ok()
+            };
+            let ell = |dx: f32, dy: f32, rx: f32, ry: f32, deg: f32| -> Option<ID2D1Geometry> {
+                let g = f.CreateEllipseGeometry(&D2D1_ELLIPSE { point: v2(0.0, 0.0), radiusX: rx * size, radiusY: ry * size }).ok()?;
+                f.CreateTransformedGeometry(&g, &rot(dx, dy, deg)).ok()?.cast().ok()
+            };
+            let draw_bud = |stem: Option<ID2D1Geometry>, head: Option<ID2D1Geometry>, holes: &[Option<ID2D1Geometry>]| {
+                let (Some(s), Some(h)) = (stem, head) else { return };
+                let Some(mut cur) = combine(&s, &h, D2D1_COMBINE_MODE_UNION) else { return };
+                for hole in holes.iter().flatten() {
+                    let g: ID2D1Geometry = cur.cast().unwrap();
+                    if let Some(next) = combine(&g, hole, D2D1_COMBINE_MODE_EXCLUDE) {
+                        cur = next;
+                    }
+                }
+                self.dc.FillGeometry(&cur, &brush, None);
+            };
+            // Left earbud (upper-left, angled right)
+            draw_bud(
+                rrect(-0.34, -0.15, -0.17, 0.15, 0.045),
+                ell(-0.18, -0.24, 0.21, 0.165, 26.0),
+                &[rrect(-0.305, -0.31, -0.225, -0.165, 0.038), ell(-0.04, -0.175, 0.048, 0.095, 26.0), rrect(-0.32, 0.11, -0.20, 0.133, 0.011)],
+            );
+            // Right earbud (lower-right, angled left)
+            draw_bud(
+                rrect(0.17, 0.13, 0.34, 0.43, 0.045),
+                ell(0.17, 0.04, 0.21, 0.165, -26.0),
+                &[ell(0.22, -0.03, 0.08, 0.045, -26.0), ell(0.03, 0.105, 0.048, 0.095, -26.0), rrect(0.195, 0.39, 0.315, 0.413, 0.011)],
+            );
+        }
+    }
     /// A glyph from the system icon font, centred in `a`.
     pub fn icon(&self, glyph: char, a: Rect, size: f32, col: Color) {
         if !self.sees(a) {
